@@ -3,6 +3,7 @@ from flask import Flask, flash, redirect, render_template, request, session, url
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text
 from werkzeug.security import check_password_hash, generate_password_hash
+import pandas as pd
 
 # Initialize Flask app and session secret key
 app = Flask(__name__)
@@ -198,6 +199,61 @@ def search_household():
         raw_value=raw_value,
         searched=searched,
     )
+
+
+# Protected view: Upload all 3 CSV files and load them into the database (matching upload_data.py)
+@app.route("/upload", methods=["GET", "POST"])
+def upload_data_web():
+    user_id = session.get("user_id")
+    user = db.session.get(User, user_id) if user_id else None
+    if not user:
+        flash("Please log in to access this page.")
+        return redirect(url_for("home"))
+
+    if request.method == "POST":
+        try:
+            # Check if all 3 files are provided in the request
+            if (
+                "households" not in request.files
+                or "transactions" not in request.files
+                or "products" not in request.files
+            ):
+                flash("Please upload all three required CSV files.")
+                return redirect(request.url)
+
+            h_file = request.files["households"]
+            t_file = request.files["transactions"]
+            p_file = request.files["products"]
+
+            if h_file.filename == "" or t_file.filename == "" or p_file.filename == "":
+                flash("One or more selected files are empty.")
+                return redirect(request.url)
+
+            # Read uploaded files directly using pandas (just like upload_data.py)
+            households_df = pd.read_csv(h_file)
+            transactions_df = pd.read_csv(t_file)
+            products_df = pd.read_csv(p_file)
+
+            # Clean column names and replace null values
+            for df in (households_df, transactions_df, products_df):
+                df.columns = df.columns.str.strip()
+                df.replace({"null": None, "NULL": None, "": None}, inplace=True)
+
+            # Write/replace tables in the database using the SQLAlchemy engine
+            engine = db.engine
+            households_df.to_sql("households", con=engine, schema="dbo", if_exists="replace", index=False)
+            transactions_df.to_sql("transactions", con=engine, schema="dbo", if_exists="replace", index=False)
+            products_df.to_sql("products", con=engine, schema="dbo", if_exists="replace", index=False)
+
+            flash("Successfully uploaded and loaded data into the database!")
+            return redirect(url_for("search_household"))
+
+        except Exception as exc:
+            app.logger.error("Data upload failed: %s", exc)
+            flash(f"Error loading data: {exc}")
+            return redirect(request.url)
+
+    return render_template("upload_r5.html", user=user)
 
 
 if __name__ == "__main__":

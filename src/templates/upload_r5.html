@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Retail Datasets{% endblock %}
+
+{% block content %}
+<h2>Upload New Retail Datasets</h2>
+<p style="text-align: center;">Upload new CSV files for households, transactions, and products to replace or update the
+    database records.</p>
+
+<section>
+    <form method="post" enctype="multipart/form-data">
+        <label for="households-file">Households CSV File</label>
+        <input id="households-file" name="households" type="file" accept=".csv" required>
+
+        <label for="transactions-file">Transactions CSV File</label>
+        <input id="transactions-file" name="transactions" type="file" accept=".csv" required>
+
+        <label for="products-file">Products CSV File</label>
+        <input id="products-file" name="products" type="file" accept=".csv" required>
+
+        <button type="submit">Upload and Load Data</button>
+    </form>
+</section>
+{% endblock %}
