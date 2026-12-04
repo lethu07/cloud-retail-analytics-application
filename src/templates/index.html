@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Simple Flask App</title>
+    <style>
+        body {
+            font: 16px Arial, sans-serif;
+            background: #f3f5f9;
+            color: #17233c;
+            margin: 0;
+        }
+
+        main {
+            max-width: 760px;
+            margin: 48px auto;
+            padding: 0 20px;
+        }
+
+        h1 {
+            text-align: center;
+        }
+
+        .forms {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 20px;
+        }
+
+        section {
+            background: white;
+            padding: 24px;
+            border-radius: 10px;
+            box-shadow: 0 4px 18px #17233c12;
+        }
+
+        label {
+            display: block;
+            margin: 14px 0 6px;
+        }
+
+        input {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 11px;
+            border: 1px solid #ccd3df;
+            border-radius: 5px;
+        }
+
+        button {
+            margin-top: 18px;
+            padding: 11px 16px;
+            border: 0;
+            border-radius: 5px;
+            background: #3158d5;
+            color: white;
+            cursor: pointer;
+        }
+
+        .message {
+            padding: 10px;
+            background: #e8efff;
+            border-radius: 5px;
+        }
+
+        .account {
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>Data Science, Analytics & AI Using Cloud Computing</h1>
+        {% for message in get_flashed_messages() %}<p class="message">{{ message }}</p>{% endfor %}
+        {% if user %}
+        <section class="account">
+            <h2>Welcome, {{ user.username }}</h2>
+            <p>Email: {{ user.email }}</p>
+            <p>Your password is securely hashed and is never displayed.</p>
+            <form method="post" action="{{ url_for('logout') }}"><button>Log out</button></form>
+        </section>
+        {% else %}
+        <div class="forms">
+            <section>
+                <h2>Create account</h2>
+                <form method="post" action="{{ url_for('register') }}">
+                    <label for="new-username">Username</label>
+                    <input id="new-username" name="username" required>
+                    <label for="new-email">Email</label>
+                    <input id="new-email" name="email" type="email" required>
+                    <label for="new-password">Password</label>
+                    <input id="new-password" name="password" type="password" minlength="8" required>
+                    <button type="submit">Sign up</button>
+                </form>
+            </section>
+            <section>
+                <h2>Log in</h2>
+                <form method="post" action="{{ url_for('login') }}">
+                    <label for="login-username">Username</label>
+                    <input id="login-username" name="username" required>
+                    <label for="login-password">Password</label>
+                    <input id="login-password" name="password" type="password" required>
+                    <button type="submit">Log in</button>
+                </form>
+            </section>
+        </div>
+        {% endif %}
+    </main>
+</body>
+
+</html>
