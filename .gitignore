@@ -1,8 +1,5 @@
 .venv/
 __pycache__/
 *.py[cod]
-instance/
-README.md
 tests/
 The_Complete_Retail_Journey_Sample/
-final_project_description.txt
