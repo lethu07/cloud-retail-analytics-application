@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}HSHD_NUM = 10{% endblock %}
+
+{% block content %}
+<h2>Data for HSHD_NUM = 10</h2>
+
+{% if rows %}
+<div style="overflow-x: auto;">
+    <table>
+        <thead>
+            <tr>
+                <th>HSHD_NUM</th>
+                <th>BASKET_NUM</th>
+                <th>DATE</th>
+                <th>PRODUCT_NUM</th>
+                <th>DEPARTMENT</th>
+                <th>COMMODITY</th>
+                <th>SPEND</th>
+                <th>UNITS</th>
+                <th>STORE_R</th>
+                <th>L</th>
+                <th>AGE_RANGE</th>
+                <th>MARITAL</th>
+                <th>INCOME_RANGE</th>
+                <th>HOMEOWNER</th>
+                <th>HSHD_COMPOSITION</th>
+                <th>HH_SIZE</th>
+                <th>CHILDREN</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in rows %}
+            <tr>
+                <td>{{ r.HSHD_NUM }}</td>
+                <td>{{ r.BASKET_NUM }}</td>
+                <td>{{ r.DATE }}</td>
+                <td>{{ r.PRODUCT_NUM }}</td>
+                <td>{{ r.DEPARTMENT }}</td>
+                <td>{{ r.COMMODITY }}</td>
+                <td>{{ r.SPEND }}</td>
+                <td>{{ r.UNITS }}</td>
+                <td>{{ r.STORE_R }}</td>
+                <td>{{ r.L }}</td>
+                <td>{{ r.AGE_RANGE }}</td>
+                <td>{{ r.MARITAL }}</td>
+                <td>{{ r.INCOME_RANGE }}</td>
+                <td>{{ r.HOMEOWNER }}</td>
+                <td>{{ r.HSHD_COMPOSITION }}</td>
+                <td>{{ r.HH_SIZE }}</td>
+                <td>{{ r.CHILDREN }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p style="text-align: center;">No rows found for HSHD_NUM = 10.</p>
+{% endif %}
+{% endblock %}

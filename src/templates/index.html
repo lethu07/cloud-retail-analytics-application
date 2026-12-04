@@ -4,13 +4,67 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Simple Flask App</title>
+    <title>Retail Analytics App</title>
     <style>
         body {
             font: 16px Arial, sans-serif;
             background: #f3f5f9;
             color: #17233c;
             margin: 0;
+        }
+
+        header.navbar {
+            background: #17233c;
+            color: white;
+            padding: 12px 24px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .nav-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .nav-links a {
+            color: white;
+            text-decoration: none;
+            padding: 8px 12px;
+            border-radius: 5px;
+            font-size: 14px;
+            background: #27395f;
+        }
+
+        .nav-links a:hover {
+            background: #3158d5;
+        }
+
+        .nav-links a.disabled {
+            opacity: 0.55;
+            pointer-events: none;
+        }
+
+        .nav-user {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 14px;
+        }
+
+        .nav-user form {
+            margin: 0;
+        }
+
+        .nav-user button {
+            margin: 0;
+            padding: 8px 12px;
+            background: #c93b3b;
+            font-size: 14px;
         }
 
         main {
@@ -72,15 +126,33 @@
 </head>
 
 <body>
+    {% if user %}
+    <header class="navbar">
+        <nav class="nav-links">
+            <a href="{{ url_for('home') }}">Home</a>
+            <a href="{{ url_for('hshd_10') }}">HSHD_NUM = 10</a>
+            <a href="#" class="disabled" title="Coming soon">Search HSHD_NUM</a>
+            <a href="#" class="disabled" title="Coming soon">Upload Data</a>
+            <a href="#" class="disabled" title="Coming soon">Analytics / ML</a>
+        </nav>
+        <div class="nav-user">
+            <span>Signed in as <strong>{{ user.username }}</strong></span>
+            <form method="post" action="{{ url_for('logout') }}">
+                <button type="submit">Log out</button>
+            </form>
+        </div>
+    </header>
+    {% endif %}
+
     <main>
         <h1>Data Science, Analytics & AI Using Cloud Computing</h1>
         {% for message in get_flashed_messages() %}<p class="message">{{ message }}</p>{% endfor %}
+
         {% if user %}
         <section class="account">
             <h2>Welcome, {{ user.username }}</h2>
             <p>Email: {{ user.email }}</p>
-            <p>Your password is securely hashed and is never displayed.</p>
-            <form method="post" action="{{ url_for('logout') }}"><button>Log out</button></form>
+            <p>Select a requirement from the navigation bar above to get started.</p>
         </section>
         {% else %}
         <div class="forms">

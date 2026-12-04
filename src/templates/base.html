@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Retail Analytics App{% endblock %}</title>
+    <style>
+        body {
+            font: 16px Arial, sans-serif;
+            background: #f3f5f9;
+            color: #17233c;
+            margin: 0;
+        }
+
+        header.navbar {
+            background: #17233c;
+            color: white;
+            padding: 12px 24px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .nav-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .nav-links a {
+            color: white;
+            text-decoration: none;
+            padding: 8px 12px;
+            border-radius: 5px;
+            font-size: 14px;
+            background: #27395f;
+        }
+
+        .nav-links a:hover {
+            background: #3158d5;
+        }
+
+        .nav-links a.placeholder {
+            opacity: 0.55;
+            pointer-events: none;
+        }
+
+        .nav-user {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 14px;
+        }
+
+        .nav-user form {
+            margin: 0;
+        }
+
+        .nav-user button {
+            margin: 0;
+            padding: 8px 12px;
+            background: #c93b3b;
+            font-size: 14px;
+        }
+
+        main {
+            max-width: 900px;
+            margin: 48px auto;
+            padding: 0 20px;
+        }
+
+        h1,
+        h2 {
+            text-align: center;
+        }
+
+        .forms {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 20px;
+        }
+
+        section {
+            background: white;
+            padding: 24px;
+            border-radius: 10px;
+            box-shadow: 0 4px 18px #17233c12;
+        }
+
+        label {
+            display: block;
+            margin: 14px 0 6px;
+        }
+
+        input {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 11px;
+            border: 1px solid #ccd3df;
+            border-radius: 5px;
+        }
+
+        button {
+            margin-top: 18px;
+            padding: 11px 16px;
+            border: 0;
+            border-radius: 5px;
+            background: #3158d5;
+            color: white;
+            cursor: pointer;
+        }
+
+        .message {
+            padding: 10px;
+            background: #e8efff;
+            border-radius: 5px;
+        }
+
+        .account {
+            text-align: center;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            background: white;
+        }
+
+        th,
+        td {
+            border: 1px solid #ccd3df;
+            padding: 8px;
+            text-align: left;
+            font-size: 14px;
+        }
+
+        th {
+            background: #eef2f8;
+        }
+    </style>
+</head>
+
+<body>
+    {% if user %}
+    <header class="navbar">
+        <nav class="nav-links">
+            <a href="{{ url_for('home') }}">Home</a>
+            <a href="{{ url_for('hshd_10') }}">HSHD_NUM = 10</a>
+            <a href="#" class="placeholder">TBD 1</a>
+            <a href="#" class="placeholder">TBD 2</a>
+            <a href="#" class="placeholder">TBD 3</a>
+        </nav>
+        <div class="nav-user">
+            <span>Signed in as <strong>{{ user.username }}</strong></span>
+            <form method="post" action="{{ url_for('logout') }}">
+                <button type="submit">Log out</button>
+            </form>
+        </div>
+    </header>
+    {% endif %}
+
+    <main>
+        {% for message in get_flashed_messages() %}<p class="message">{{ message }}</p>{% endfor %}
+        {% block content %}{% endblock %}
+    </main>
+</body>
+
+</html>

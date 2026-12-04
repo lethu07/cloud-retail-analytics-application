@@ -1,6 +1,7 @@
 import os
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
@@ -88,6 +89,59 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("home"))
+
+
+@app.route("/hshd10")
+def hshd_10():
+    user_id = session.get("user_id")
+    user = db.session.get(User, user_id) if user_id else None
+    if not user:
+        flash("Please log in to access this page.")
+        return redirect(url_for("home"))
+
+    query = text("""
+        SELECT
+            t.HSHD_NUM,
+            t.BASKET_NUM,
+            t.PURCHASE_ AS [DATE],
+            t.PRODUCT_NUM,
+            p.DEPARTMENT,
+            p.COMMODITY,
+            t.SPEND,
+            t.UNITS,
+            t.STORE_R,
+            h.L,
+            h.AGE_RANGE,
+            h.MARITAL,
+            h.INCOME_RANGE,
+            h.HOMEOWNER,
+            h.HSHD_COMPOSITION,
+            h.HH_SIZE,
+            h.CHILDREN
+        FROM dbo.transactions AS t
+        INNER JOIN dbo.households AS h
+            ON CAST(t.HSHD_NUM AS NVARCHAR(50)) = CAST(h.HSHD_NUM AS NVARCHAR(50))
+        INNER JOIN dbo.products AS p
+            ON CAST(t.PRODUCT_NUM AS NVARCHAR(50)) = CAST(p.PRODUCT_NUM AS NVARCHAR(50))
+        WHERE CAST(t.HSHD_NUM AS INT) = :hshd_num
+        ORDER BY
+            CAST(t.HSHD_NUM AS INT) ASC,
+            CAST(t.BASKET_NUM AS BIGINT) ASC,
+            t.PURCHASE_ ASC,
+            CAST(t.PRODUCT_NUM AS INT) ASC,
+            p.DEPARTMENT ASC,
+            p.COMMODITY ASC
+    """)
+
+    rows = []
+    try:
+        with db.engine.connect() as conn:
+            rows = conn.execute(query, {"hshd_num": 10}).mappings().all()
+    except Exception as exc:
+        app.logger.warning("Failed to query HSHD_NUM=10: %s", exc)
+        flash("Unable to load household data right now. Please try again.")
+
+    return render_template("hshd10.html", user=user, rows=rows)
 
 
 if __name__ == "__main__":
