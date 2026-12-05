@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Customer Churn Analysis · Retail Analytics{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='churn.css') }}">
+{% endblock %}
+{% macro number(value,kind='decimal') -%}{% if value is none %}—{% elif kind == 'integer' %}{{ '{:,}'.format(value) }}{% elif kind == 'percent' %}{{ '{:+.2f}%'.format(value) }}{% else %}{{ '{:,.2f}'.format(value) }}{% endif %}{%- endmacro %}
+{% macro cell(value,kind='decimal') -%}<td data-sort="{{ value if value is not none else '' }}">{{ number(value,kind) }}</td>{%- endmacro %}
+{% block content %}
+<div class="dashboard-shell">
+    <div class="dashboard-heading"><div><p class="eyebrow">EXPLAINABLE RISK · SAMPLED OBSERVATION WINDOWS</p><h1>Understand customer disengagement</h1>
+        <p class="dashboard-subtitle">Compare like-for-like shopping observations and plan evidence-based retention trials.</p></div><span class="window-badge">Modified RFM heuristic</span></div>
+    <aside class="scope-note"><strong>Interpretation:</strong> risk categories are heuristic choices, not confirmed churn labels or learned probabilities.
+        Only August 25–31, September 24–30, October 25–31, November 24–30 and December 25–31 are eligible.
+        Excluded dates never establish inactivity. Results describe sampled windows, not full-year customer behavior.</aside>
+    {% if analysis_error %}<section class="dashboard-error" role="alert"><h2>Analysis unavailable</h2><p>{{ analysis_error }}</p><a href="{{ url_for('customer_churn') }}">Reset filters and retry</a></section>
+    {% elif churn %}{% set c = churn %}
+    <form method="get" action="{{ url_for('customer_churn') }}" class="filter-panel">
+        <div class="filter-heading"><h2>Choose comparable periods</h2><span>Household scores are calculated before cohort filters</span></div>
+        <div class="filter-grid churn-filters">
+            {% for key,label in [('baseline_year','Baseline year'),('comparison_year','Comparison year')] %}<div><label for="filter-{{ key }}">{{ label }}</label><select name="{{ key }}" id="filter-{{ key }}">
+                {% if not c.config[key] %}<option value="">Unavailable</option>{% endif %}{% for year in c.years %}<option value="{{ year }}" {% if c.config[key] == year %}selected{% endif %}>{{ year }}</option>{% endfor %}</select></div>{% endfor %}
+            <div><label for="filter-loyalty">Loyalty membership</label><select name="loyalty" id="filter-loyalty"><option value="">All memberships</option>{% for value in c.loyalty_options %}<option value="{{ value }}" {% if c.config.loyalty == value %}selected{% endif %}>{{ {'Y':'Member (Y)','N':'Nonmember (N)'}.get(value,value) }}</option>{% endfor %}</select></div>
+            <div><label for="filter-risk">Risk category</label><select name="risk" id="filter-risk"><option value="">All categories</option>{% for value in c.categories %}<option value="{{ value }}" {% if c.config.risk == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
+            <div><label for="filter-household">Household ID</label><input name="household" id="filter-household" inputmode="numeric" value="{{ c.config.household }}" placeholder="All households · e.g. 10"></div>
+            {% for key,label in [('medium_threshold','Medium cutoff'),('high_threshold','High cutoff')] %}<div><label for="filter-{{ key }}">{{ label }}</label><input type="number" name="{{ key }}" id="filter-{{ key }}" min="0" max="100" step="1" required value="{{ c.config[key] }}"></div>{% endfor %}
+        </div>
+        <div class="filter-actions"><button type="submit">Compare households</button><a href="{{ url_for('customer_churn') }}">Reset all</a><span>Fresh database read · {{ c.generated_at }}</span></div>
+    </form>
+    <section class="coverage-panel"><h2>Comparable observation coverage</h2>
+        <p>Common observed day-of-month coverage defines the comparison globally, before loyalty, risk or household filtering.
+            Transaction dates are a coverage proxy, not a store-opening calendar. Unrecorded dates are unavailable observations.</p>
+        {% if not c.valid %}<p class="coverage-warning" role="status">Insufficient comparison: select two different years with at least two shared monthly observation windows. No risk scores are assigned.</p>{% endif %}
+        {% if c.windows %}<details><summary>Inspect matched observation dates</summary><div class="table-scroll"><table><caption>{{ c.config.baseline_year }} vs {{ c.config.comparison_year }} · matched coverage</caption><thead><tr><th>Window</th><th>Observed days, baseline</th><th>Observed days, comparison</th><th>Shared day-of-month values used</th></tr></thead>
+            <tbody>{% for w in c.windows %}<tr><th>{{ w.label }}</th><td>{{ w.previous_days }}</td><td>{{ w.current_days }}</td><td>{{ w.days|join(', ') }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+        <p><strong>Purchase activity policy:</strong> a basket/window is active when it contains a record with SPEND &gt; 0 and UNITS &gt; 0.
+            Frequency counts distinct positive-purchase baskets. Net spending includes every signed matching record, including returns and adjustments. No currency is assumed.</p>
+        <details><summary>Dataset diagnostics before cohort filters</summary><div class="table-scroll"><table><caption>Canonical transactions vs positive-purchase activity</caption><thead><tr><th>Policy</th><th>Baseline observed</th><th>Current observed</th><th>Both</th><th>Previous only</th><th>Current only</th><th>Never eligible</th><th>Repeat rate</th></tr></thead><tbody>
+            {% for label,d in [('Canonical: all eligible dates in selected years',c.canonical),('Positive purchases: shared comparable dates',c.activity)] %}<tr><th>{{ label }}</th><td>{{ d.baseline }}</td><td>{{ d.current }}</td><td>{{ d.repeat }}</td><td>{{ d.previous_only }}</td><td>{{ d.current_only }}</td><td>{{ d.never_eligible }}</td><td>{{ number(d.repeat_rate) }}{% if d.repeat_rate is not none %}%{% endif %}</td></tr>{% endfor %}
+        </tbody></table></div></details>
+    </section>
+    <p class="selection-summary"><strong>{{ c.kpis.households }}</strong> households in the displayed cohort. Loyalty, risk and household filters apply after scoring and affect all cards/charts below.
+        Repeat rate uses this cohort's baseline households. Table-only search/sorting does not change these cards or the matched windows.</p>
+    <div class="kpi-grid churn-kpis">
+        {% for key,label,hint,kind in [('baseline','Comparable baseline households','Positive purchases in the baseline windows','integer'),('repeat','Repeat observed households','Positive purchases in both periods','integer'),('high','High-risk households','Heuristic score at or above high cutoff','integer'),('medium','Medium-risk households','Between selected medium and high cutoffs','integer'),('low','Low-risk households','Score below the medium cutoff','integer'),('repeat_rate','Observed repeat-household rate','Repeat ÷ baseline in the displayed cohort','rate'),('high_historical_spending','High-risk historical spending','Previous net spending; not predicted revenue loss','decimal')] %}
+        <section class="kpi-card" data-kpi="{{ key }}"><p>{{ label }}</p><strong>{{ number(c.kpis[key],'integer' if kind == 'integer' else 'decimal') }}{% if kind == 'rate' and c.kpis[key] is not none %}%{% endif %}</strong><small>{{ hint }}</small></section>{% endfor %}
+    </div>
+    <p class="metric-note">{{ c.kpis.insufficient }} households have Insufficient History; {{ c.kpis.not_scored }} are Not Scored. Newly observed and never-observed households are not automatically high risk.</p>
+    <section class="method-panel"><h2>Transparent risk formula</h2><p><strong>Risk = 0.35 × frequency decline + 0.30 × spending decline + 0.20 × active-window decline + 0.15 × sampled-window inactivity.</strong></p>
+        <p>Each decline component is 100 × max(0, min(1, (previous − current) ÷ previous)). Inactivity is 100 × trailing comparable current windows without recorded positive purchases ÷ comparable window count.
+            Improvements contribute zero decline. Inactivity measures observed windows, never elapsed calendar days.</p>
+        <p>Scoring requires at least two shared windows and a baseline with two positive-purchase baskets across two active windows and positive net spending.
+            Missing components are undefined; weights are not redistributed. Scores are rounded to two decimals before classification.
+            Low &lt; {{ c.config.medium_threshold }}; Medium {{ c.config.medium_threshold }} to &lt; {{ c.config.high_threshold }}; High ≥ {{ c.config.high_threshold }}.</p>
+        <p>Frequency and spending carry more weight as direct engagement signals; window breadth and trailing gaps add context. These weights and cutoffs are configurable heuristic choices, not trained or experimentally validated estimates.</p>
+    </section>
+    {% if not c.rows %}<section class="empty-state"><h2>No matching households</h2><p>Broaden or reset cohort filters.</p></section>{% endif %}
+    <div class="chart-grid">{% for chart in c.charts %}<section class="chart-panel"><h2>{{ chart.title }}</h2><p>{{ chart.note }}</p><div id="chart-{{ chart.id }}" class="plot" role="img" aria-label="{{ chart.title }}; underlying household data follows."></div></section>{% endfor %}</div>
+    <section class="sensitivity-panel"><h2>Threshold sensitivity</h2><p>Scores and weights stay fixed; both cutoffs shift by ±10 points, bounded to a valid 0–100 range. This uses the loyalty/household cohort before risk-category filtering, preventing selection bias from the chosen risk filter.</p>
+        <div class="table-scroll"><table><caption>Same households and scores, alternate category cutoffs</caption><thead><tr><th>Scenario</th><th>Medium cutoff</th><th>High cutoff</th><th>Low</th><th>Medium</th><th>High</th><th>Unscored</th></tr></thead><tbody>{% for s in c.sensitivity %}<tr><th>{{ s.label }}</th><td>{{ s.medium }}</td><td>{{ s.high }}</td><td>{{ s.low }}</td><td>{{ s.medium_count }}</td><td>{{ s.high_count }}</td><td>{{ s.unscored }}</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+    <section class="household-panel"><h2>Household risk &amp; retention actions</h2><p>Only observed behavior supports these recommendations. Trials have not been experimentally validated. Last purchase refers to a positive purchase within the selected comparable periods.</p>
+        <label for="risk-table-search">Search this table</label><input id="risk-table-search" type="search" placeholder="Household ID, profile, segment or action" aria-controls="household-risk-table">
+        <p id="risk-table-status" role="status">{{ c.rows|length }} households · click a column heading to sort</p>
+        <div class="table-scroll" tabindex="0" aria-label="Scrollable household risk table"><table id="household-risk-table"><caption>Comparable-period household features · signed spending, positive-purchase activity</caption><thead><tr>
+            {% for label,kind in [('Household','id'),('Observed segment','text'),('Risk category','text'),('Risk score','number'),('Previous net spending','number'),('Current net spending','number'),('Spending change %','number'),('Previous baskets','number'),('Current baskets','number'),('Frequency change %','number'),('Previous active windows','number'),('Current active windows','number'),('Active-window change','number'),('Last positive purchase','text'),('Last purchase window','text'),('Trailing observed gaps','number'),('Loyalty','text'),('Frequency decline score','number'),('Spending decline score','number'),('Window decline score','number'),('Inactivity score','number'),('Retention evidence and action','text')] %}<th scope="col" aria-sort="none"><button type="button" class="sort-button" data-kind="{{ kind }}">{{ label }}</button></th>{% endfor %}
+        </tr></thead><tbody>{% for r in c.rows %}<tr>
+            <th scope="row" data-sort="{{ r.household }}"><strong>{{ r.household }}</strong><details><summary>Profile</summary>{% for field,value in r.profile.items() %}<p>{{ field }}: {{ value if value is not none else 'Unknown' }}</p>{% endfor %}</details></th>
+            <td data-sort="{{ r.segment }}">{{ r.segment }}</td><td data-sort="{{ r.category }}"><span class="risk-pill {{ r.category|lower|replace(' ','-') }}">{{ r.category }}</span><small class="risk-reason">{{ r.reason }}</small></td>
+            {{ cell(r.score) }}{{ cell(r.previous.spending) }}{{ cell(r.current.spending) }}{{ cell(r.spending_change,'percent') }}{{ cell(r.previous.baskets,'integer') }}{{ cell(r.current.baskets,'integer') }}{{ cell(r.frequency_change,'percent') }}{{ cell(r.previous.active,'integer') }}{{ cell(r.current.active,'integer') }}{{ cell(r.active_change,'integer') }}
+            <td data-sort="{{ r.last_purchase or '' }}">{{ r.last_purchase or '—' }}</td><td data-sort="{{ r.last_window or '' }}">{{ r.last_window or '—' }}</td>{{ cell(r.trailing,'integer') }}<td data-sort="{{ r.profile.L or 'Unknown' }}">{{ r.profile.L or 'Unknown' }}</td>
+            {% for key in ['frequency','spending','windows','inactivity'] %}{{ cell(r.components[key]) }}{% endfor %}
+            <td class="retention-cell" data-sort="{{ r.recommendation.action }}"><p>{{ r.recommendation.evidence }}</p><p><strong>Suggested trial:</strong> {{ r.recommendation.action }}</p></td>
+        </tr>{% endfor %}</tbody></table></div>
+    </section>
+    {% if c.charts %}<p id="chart-status" class="chart-status" role="status">Loading interactive charts… The household table remains available.</p><script id="dashboard-chart-data" type="application/json">{{ c.charts|tojson }}</script><script defer src="{{ url_for('dashboard_plotly') }}"></script><script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>{% endif %}
+    <script defer src="{{ url_for('static', filename='churn.js') }}"></script>
+    {% endif %}
+</div>
+{% endblock %}

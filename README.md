@@ -440,3 +440,177 @@ Verification completed locally: all 58 tests (41 existing + 17 new) passed in
 tests passed again in 14.752 seconds. Desktop (1440×1100) and mobile (390×844)
 Chrome checks verified three interactive charts, year/month filters, product mode,
 and contained table/heatmap scrolling without JavaScript errors or page overflow.
+
+## Phase 5: customer disengagement risk
+
+Sign in and open **Customer Churn Analysis**, or visit
+http://127.0.0.1:5000/customer-churn after restarting Flask. This is a transparent
+modified RFM-style heuristic over sampled observation windows. It does not train a
+classifier, invent churn labels, predict a churn probability, forecast revenue, or
+implement operational CLV. Existing dashboards, basket analysis, authentication,
+data replacement and deployment configuration are preserved.
+
+### Comparable coverage and behavioral features
+
+The source is one read-only household/transaction outer join using the shared
+mandatory August–December last-seven-days predicate. Every source household is
+retained, including households with no eligible transactions. A new request reads
+fresh data after successful CSV replacement; the page does not poll in the
+background. No stored scores or canonical records are modified.
+
+The latest two eligible years are selected by default; earlier baseline/later
+comparison years can be chosen from available data. For each month, only
+**day-of-month values observed in BOTH selected years** are compared. Months with
+no shared dates are excluded. The original comparison uses August 25–31,
+September 24–30, October 25–31, November 24–30 and December 26–31: five windows and
+34 observed dates per year. December 25 has no source transactions in either year
+and is not treated as confirmed inactivity. Transaction dates are a coverage proxy,
+not a verified store-opening calendar. Shared coverage is derived globally before
+loyalty/risk/household filtering so those filters never move the observation dates.
+
+Activity and purchase frequency require at least one line with **SPEND > 0 AND
+UNITS > 0** in a basket/window. Baskets are distinct; multiple product lines do not
+multiply frequency. Net spending separately retains all signed lines on matched
+dates, including returns, adjustments and nonpositive quantities. There is no
+assumed currency. Missing demographics remain unknown.
+
+Each household has previous/current spending, distinct purchase baskets, active
+windows, spending and frequency percentage changes, active-window change, the last
+positive-purchase date/window within the comparable periods, and the number of
+trailing CURRENT comparable monthly windows without a recorded positive purchase.
+Trailing gaps never count excluded calendar days, unobserved months or elapsed
+time since the execution date. The last comparable purchase may be in the baseline
+year when no current purchase is recorded.
+
+Canonical diagnostics use all eligible transactions in the chosen years. Activity
+diagnostics use positive purchases on shared dates. These are shown separately.
+Segments distinguish repeat, previous-only, current-only, never observed anywhere
+in the eligible dataset, and other households without comparable positive
+purchases. The latter can arise from signed-only records or activity outside the
+selected comparison. Current-only means newly observed here, not necessarily a new
+customer; neither new nor never-observed households is automatically high risk.
+
+### Explainable score and eligibility
+
+For each positive baseline feature x and current value y, the decline component is
+`100 × clip((x − y) / x, 0, 1)`. This is used for purchase-basket frequency F,
+signed net spending S, and active-window count W. Improvements contribute zero.
+Spending percentage change is `(current − previous) / previous × 100` only when
+previous net spending is positive; zero/negative baselines are undefined, rather
+than divided by zero or interpreted as growth/decline.
+
+Sampled-window inactivity I is `100 × trailing_current_windows / matched_windows`,
+clipped to 0–100. The fixed documented weights are:
+
+```text
+Risk = 0.35 F + 0.30 S + 0.20 W + 0.15 I
+```
+
+Frequency/spending carry more weight as direct behavior signals; active breadth
+and trailing gaps add context. These are chosen heuristics, not learned effects.
+The score is rounded to two decimals before applying adjustable category cutoffs:
+Low < 30, Medium 30 to < 60, High ≥ 60 by default.
+
+Scoring requires two comparable monthly windows, at least two baseline positive
+purchase baskets across at least two active windows, and positive baseline net
+spending. This conservative minimum avoids scoring one-off baseline shopping as
+established engagement. Insufficient comparisons/no positive baseline are Not
+Scored; thin or zero/negative-spending baselines are Insufficient History.
+Undefined components are visible and weights are not redistributed. The category
+reason is displayed for each household. Categories are not confirmed churn labels.
+
+Sensitivity shifts both chosen cutoffs down/up by 10 points (bounded so
+0 ≤ medium < high ≤ 100) while keeping scores/weights fixed. It uses the selected
+loyalty/household cohort BEFORE risk-category filtering, avoiding sensitivity
+counts conditioned on the original category selection.
+
+### Interface and recommendations
+
+Seven KPI cards show comparable baseline households, repeat households, High,
+Medium, Low, observed repeat-household rate and previous-period spending of High
+households. The last amount is **historical spending, not predicted revenue loss**.
+Year choices define coverage and features. Loyalty, risk category and exact
+household ID filter the scored population afterward and affect cards/charts.
+Repeat rate is repeat / baseline within the displayed cohort. The canonical audit
+is global before cohort filters. Reset restores defaults; invalid filters and
+insufficient comparison/empty selections have safe, distinct states.
+
+Six Plotly charts show risk categories, previous/current spending, previous/current
+basket frequency, score bins including score 100, matched-window shopping activity,
+and risk by loyalty. Colors consistently distinguish High from unscored history;
+score-chart markers reflect the selected cutoffs. Group sizes and overlapping
+scatter points should be considered when interpreting these descriptive charts.
+
+The household table includes all features, four component scores, reasons, loyalty,
+expandable demographics and evidence-backed suggested actions. Search and numeric
+sorting operate on the table only and do not silently change chart/KPI populations.
+The table scrolls within its panel on narrow screens.
+
+Recommendations describe trials, not proven effects: personalized re-engagement
+for eligible High households; relevant shopping incentives for frequency decline;
+value-oriented investigation for spending decline; loyalty rewards/monitoring for
+stable observations; onboarding for current-only households; and collection of
+more history for unscored households. Every row includes the actual basket,
+spending and active-window evidence. No absence of sampled purchases is presented
+as confirmed churn.
+
+### Original-data results and verification
+
+Independent original-CSV parsing and isolated SQLite tests reproduce:
+335 canonical baseline households, 336 current households, 324 repeat, 11
+previous-only, 12 current-only, and 53 of 400 never observed in the eligible subset.
+Repeat rate is 324/335 = 96.72%. Positive-purchase membership counts happen to match
+these canonical counts exactly, although nonpositive records/baskets are excluded
+from activity frequency; signed spending is preserved.
+
+At the default formula/eligibility/cutoffs, 325 households are scored: 284 Low,
+34 Medium and 7 High. Ten have Insufficient History; 65 are Not Scored (12
+current-only and 53 never observed). High households' previous-period net spending
+is 2,248.16, strictly a historical association. Only seven High households exist;
+the requested top-ten report is not padded with lower-risk households.
+
+| Household | Score | Previous → current baskets | Previous → current net spending | Active windows | Trailing current gaps |
+|---|---:|---:|---:|---:|---:|
+| 4879 | 100.00 | 6 → 0 | 917.65 → 0.00 | 5 → 0 | 5 |
+| 0812 | 100.00 | 9 → 0 | 323.40 → 0.00 | 5 → 0 | 5 |
+| 1358 | 100.00 | 6 → 0 | 61.08 → 0.00 | 3 → 0 | 5 |
+| 2337 | 100.00 | 2 → 0 | 27.70 → 0.00 | 2 → 0 | 5 |
+| 4851 | 64.38 | 2 → 1 | 195.94 → 13.83 | 2 → 1 | 3 |
+| 3274 | 64.35 | 8 → 2 | 291.60 → 76.74 | 4 → 2 | 2 |
+| 0196 | 63.53 | 4 → 1 | 430.79 → 110.86 | 4 → 1 | 0 |
+
+| Medium / High cutoffs | Low | Medium | High | Unscored |
+|---|---:|---:|---:|---:|
+| 20 / 50 | 254 | 62 | 9 | 75 |
+| 30 / 60 | 284 | 34 | 7 | 75 |
+| 40 / 70 | 306 | 15 | 4 | 75 |
+
+Run all existing and new tests:
+
+```sh
+python -B -m unittest discover -s tests -v
+```
+
+`tests/test_churn_analysis.py` covers hand-computed risk math, threshold boundaries,
+component clipping, zero/negative baselines, zero-spend/quantity policy, new and
+never-observed households, matched-date coverage, missing windows, later uploaded
+years, authentication/filters, safe errors, recommendations, threshold sensitivity,
+chart cutoffs/bins, and recomputation after actual CSV replacement. Its independent
+CSV reader checks original household sets and every previous/current spending,
+basket and active-window feature. SQL Server query compilation is checked without
+cloud access. Existing original-file hash checks remain in the combined suite.
+
+Limitations: only two original comparable years and sparse sampled days; coverage
+is inferred from transactions rather than a verified observation calendar; small
+household histories, arbitrary eligibility/weights/cutoffs and multiple possible
+confounders. Scores need review and threshold calibration against real outcomes
+before operational use. No supervised labels, causal retention effects, forecast
+or revenue-loss claims are available. Large future uploads still require worker
+memory/latency evaluation. Live Azure behavior remains unverified.
+
+Final Phase 5 verification: all 75 tests (58 existing + 17 churn tests) passed in
+75.696 seconds. Chrome checks at 1440×1100 and 390×844 verified six charts,
+400 household rows, complete scored-household histogram counts, selected cutoff
+markers, table search/numeric sorting and risk/household/threshold filters. No
+JavaScript errors or page overflow occurred. Original CSV hashes remain unchanged
+in the integrated acceptance suite. No Azure connection or deployment was made.

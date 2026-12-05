@@ -5,11 +5,13 @@ from flask import Flask, Response, abort, flash, redirect, render_template, requ
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 try:
+    from .churn_analysis import build_churn_analysis
     from .basket_analysis import build_basket_analysis
     from .analytics import FilterError, build_dashboard
     from .retail_data import ValidationError, identifier, validate_datasets
     from .retail_store import RetailSchemaError, fetch_household, normalize_database_url, replace_datasets
 except ImportError:
+    from churn_analysis import build_churn_analysis
     from basket_analysis import build_basket_analysis
     from analytics import FilterError, build_dashboard
     from retail_data import ValidationError, identifier, validate_datasets
@@ -269,6 +271,26 @@ def basket_analysis():
         app.logger.warning("Basket analysis failed (%s)", type(exc).__name__)
         error, status = "Basket analysis could not be loaded. Please retry or contact the administrator.", 503
     response = app.make_response((render_template("basket_analysis.html", user=user, basket=model, analysis_error=error), status))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.route("/customer-churn")
+def customer_churn():
+    user_id = session.get("user_id")
+    user = db.session.get(User, user_id) if user_id else None
+    if not user:
+        flash("Please log in to access Customer Churn Analysis.")
+        return redirect(url_for("home"))
+    model, error, status = None, None, 200
+    try:
+        model = build_churn_analysis(db.engine, request.args)
+    except FilterError as exc:
+        error, status = str(exc), 400
+    except Exception as exc:
+        app.logger.warning("Customer risk analysis failed (%s)", type(exc).__name__)
+        error, status = "Customer analysis could not be loaded. Please retry or contact the administrator.", 503
+    response = app.make_response((render_template("customer_churn.html", user=user, churn=model, analysis_error=error), status))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

@@ -1,0 +1,27 @@
+.churn-filters { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.churn-filters input { background:#f9fbfe; color:#17233c; font-size:13px; }
+.churn-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.coverage-panel,.method-panel,.sensitivity-panel,.household-panel { margin:22px 0; border:1px solid #dce3ed; min-width:0; }
+.coverage-panel h2,.method-panel h2,.sensitivity-panel h2,.household-panel h2 { text-align:left; font-size:18px; margin:0 0 12px; }
+.coverage-panel p,.method-panel p,.sensitivity-panel p,.household-panel>p { font-size:13px; color:#56647a; line-height:1.7; }
+.coverage-panel summary { color:#3158d5; cursor:pointer; font-size:13px; }
+.coverage-warning { padding:14px; background:#fff2d9; border-radius:7px; }
+.household-panel label { font-size:13px; font-weight:bold; }
+#risk-table-search { max-width:500px; }
+#risk-table-status { font-size:12px; }
+#household-risk-table { min-width:2900px; }
+#household-risk-table th,#household-risk-table td { font-size:12px; vertical-align:top; }
+#household-risk-table td:nth-child(n+4):nth-child(-n+13),#household-risk-table td:nth-child(n+18):nth-child(-n+21) { text-align:right; }
+#household-risk-table .retention-cell { white-space:normal; min-width:320px; max-width:380px; line-height:1.6; }
+.retention-cell p { margin:0 0 8px; }
+#household-risk-table details p { font-size:11px; font-weight:normal; margin:5px 0; }
+.sort-button { color:#17233c; background:transparent; margin:0; padding:0; font:inherit; font-weight:bold; text-align:left; }
+th[aria-sort=ascending] .sort-button::after { content:' ↑'; }
+th[aria-sort=descending] .sort-button::after { content:' ↓'; }
+.risk-pill { padding:5px 9px; border-radius:12px; font-weight:bold; display:inline-block; background:#eef1f6; }
+.risk-pill.high { background:#fce5e6; color:#9c2534; }
+.risk-pill.medium { background:#fff0d4; color:#805000; }
+.risk-pill.low { background:#def2e9; color:#16654a; }
+.risk-reason { display:block; white-space:normal; max-width:240px; min-width:180px; color:#56647a; line-height:1.5; margin-top:8px; }
+@media(max-width:850px) { .churn-filters,.churn-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:440px) { .household-panel,.coverage-panel,.method-panel,.sensitivity-panel { padding:20px 12px; } }
