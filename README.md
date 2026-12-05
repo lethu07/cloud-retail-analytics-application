@@ -320,3 +320,123 @@ Validation and dashboard aggregation remain synchronous and in memory; cloud
 worker memory/latency should be measured before deployment. The dashboard itself
 makes no writes and no cloud access has been performed. Existing Azure schema
 migration and deployment prerequisites described in Phase 2 still apply.
+
+## Phase 4: market basket analysis
+
+Sign in and open **Basket Analysis**, or visit
+http://127.0.0.1:5000/basket-analysis after restarting Flask. This feature reuses
+Plotly, the existing authenticated app, and the current typed retail datastore.
+No new runtime dependency, cloud connection, or canonical-data update is required.
+
+### Population and algorithm
+
+The read-only query joins transactions to products and always applies the shared
+August–December last-seven-days predicate. Year, month, region and department
+filters select matching line items. The analytical purchase policy then retains
+only **SPEND > 0 and UNITS > 0**. This intentionally excludes nonpositive entries,
+which may be returns, free items or adjustments; those entries remain untouched
+in the canonical transaction table and in the signed-spending dashboard.
+
+`BASKET_NUM` is the basket identifier, relying on ingestion's household/date/region
+identity validation. Each basket becomes a set of commodity names (default) or
+product IDs. Quantities, duplicate products, and multiple products within the same
+commodity never multiply an item's basket presence.
+
+Let N be all baskets represented after the population filters and positive-purchase
+policy, **including single-item baskets**. Let n(A), n(B), and n(A∩B) be individual
+and co-purchase basket counts:
+
+- Antecedent support = n(A)/N; consequent support = n(B)/N.
+- Joint support = n(A∩B)/N.
+- Confidence(A → B) = n(A∩B)/n(A).
+- Lift(A → B) = N × n(A∩B)/(n(A) × n(B)).
+
+Both directions are evaluated separately: confidence can differ, while joint
+support and lift are symmetric. These are observational purchase associations,
+not causal effects or proof that two categories are complementary.
+
+Sparse set/pair counting avoids a dense basket-by-product matrix. An item is
+pruned from candidate pair generation if its marginal count is below
+`max(min_count, ceil(min_support × N))`: this is lossless because a pair cannot be
+more frequent than either member. All eligible baskets, individual frequencies,
+and multi-item KPIs are retained regardless of this pruning. A workload guard
+refuses requests needing over 2,000,000 candidate pair visits and asks for narrower
+filters/higher thresholds; it never silently truncates the mined population.
+
+### Controls and presentation
+
+Defaults are joint support **0.01 (1%)**, confidence **0.30 (30%)**, lift **1.20**,
+minimum co-purchases **50**, and **25 displayed rules**. All controls are adjustable,
+and reset restores defaults. Rules are ranked by lift, confidence, co-purchase
+count, then item names; display limits never alter the number of qualifying rules.
+
+The page includes eligible/multi-item basket counts, distinct items and qualifying
+rules, all item supports/counts in the rule table, a frequent-pair bar chart,
+support/confidence scatter colored by lift, and a co-purchase heatmap. Charts use
+the displayed qualifying rules; the bar deduplicates reciprocal pairs, while the
+heatmap uses the top 10 participating items by frequency. Heatmap diagonals show
+individual item counts, off-diagonals show raw co-purchase counts.
+
+Business recommendations use qualifying rules plus an additional evidence floor:
+30 co-purchases, 0.5% joint support, 20% confidence and lift > 1. At most four are
+shown, avoiding duplicate reciprocal pairs and repeated antecedents. These floors
+are exploratory safeguards, not significance tests. Suggested placement, cart,
+bundle and inventory trials require comparable-window evaluation; no uplift,
+margin or causality is inferred. No recommendations are fabricated when evidence
+is absent. Product-level labels are identifiers because product names are absent.
+
+Every request reads fresh data, so successful CSV replacements are reflected on
+the next page refresh. HTML uses private/no-store caching. Invalid filters, empty
+populations, no qualifying rules, and database failures have separate safe states.
+Department filters change the represented basket population and select partial
+baskets; the page explicitly describes the recalculated denominator.
+
+### Original-data verification
+
+Independent raw-CSV set construction and the database implementation agree:
+
+| Measure | Commodity level | Product level |
+|---|---:|---:|
+| Eligible positive-purchase baskets | 8,201 | 8,201 |
+| Multi-item baskets | 6,553 | 7,048 |
+| Single-item baskets | 1,648 | 1,153 |
+| Distinct positive-purchase items | 42 | 24,877 |
+| Qualifying rules at defaults | 191 | 0 |
+
+Of 84,609 canonical sampled-window line items, 84,233 enter the positive-purchase
+view and 376 are excluded. Of 8,238 canonical baskets, 37 have no remaining
+positive purchases. The 495 difference between multi-product and multi-commodity
+basket counts arises when multiple products belong to one commodity. The earlier
+inspection's 8,201 positive baskets / 7,048 multi-product baskets match exactly;
+its 7,064 multi-line canonical baskets did not apply the positive-purchase policy.
+The canonical dashboard's 24,927 products include 50 products absent from positive
+purchases. Nothing has been deleted or reclassified in the original data.
+
+At defaults N=8,201 makes the effective minimum joint count 83. The highest-lift
+commodity rule is BULK PRODUCTS → DELI: 133 co-purchases, 1.62% joint support,
+63.33% confidence, lift 5.349. CANNED GOODS → DRY GOODS has 556 co-purchases, 6.78%
+joint support, 44.91% confidence and lift 2.807. Product mode is available but its
+more fragmented items produce no rules at these conservative defaults; the page
+reports this instead of inventing associations.
+
+Run the new and existing tests together:
+
+```sh
+python -B -m unittest discover -s tests -v
+```
+
+`tests/test_basket_analysis.py` covers hand-calculated formulas, directionality,
+deduplication, singleton denominators, positive-purchase policy, inclusive
+thresholds, workload limits, combined filters, authentication, date defenses,
+empty/no-rule states, and fresh results after actual CSV upload. Its independent
+original-CSV reader verifies counts at both item levels and separately computes
+the top 10 rules' intersections and formulas. All database tests are isolated
+SQLite tests. Live Azure behavior remains unverified; pairwise mining does not
+implement higher-order itemsets, multiple-testing correction, causal inference,
+customer churn, CLV prediction or forecasting.
+
+Verification completed locally: all 58 tests (41 existing + 17 new) passed in
+60.195 seconds. After the mobile heatmap readability adjustment, all 17 basket
+tests passed again in 14.752 seconds. Desktop (1440×1100) and mobile (390×844)
+Chrome checks verified three interactive charts, year/month filters, product mode,
+and contained table/heatmap scrolling without JavaScript errors or page overflow.

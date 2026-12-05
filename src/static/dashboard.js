@@ -13,7 +13,7 @@
         {responsive: true, displaylogo: false, scrollZoom: false,
          modeBarButtonsToRemove: ['select2d', 'lasso2d']}
     ))).then(() => {
-        status.textContent = 'Charts are interactive: hover for details, click legends to compare years, and use the chart toolbar to zoom or download.';
+        status.textContent = 'Charts are interactive: hover for details, click legends to toggle traces, and use the chart toolbar to zoom or download.';
     }).catch(() => {
         status.textContent = 'A chart could not render. The data tables remain available.';
     });

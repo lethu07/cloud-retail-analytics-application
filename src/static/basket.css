@@ -1,0 +1,17 @@
+.basket-filters { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.basket-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.population-note { margin:22px 0; padding:20px 24px; border:1px solid #dce3ed; }
+.population-note h2,.rules-panel h2 { text-align:left; font-size:18px; margin:0 0 12px; }
+.population-note p { font-size:13px; color:#56647a; line-height:1.65; margin:8px 0; }
+.rules-panel { margin-bottom:22px; border:1px solid #dce3ed; min-width:0; }
+.rules-table { min-width:1080px; }
+.rules-table td:nth-child(n+3),.rules-table th:nth-child(n+3) { text-align:right; }
+.method-note { margin-top:22px; padding:18px 22px; background:#eaf0fa; border-radius:8px; font-size:13px; line-height:1.7; }
+.method-note summary { cursor:pointer; color:#3158d5; font-weight:bold; }
+.basket-filters input { background:#f9fbfe; font-size:13px; color:#17233c; }
+@media(max-width:1000px) { .basket-filters { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:700px) { .basket-kpis,.basket-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } .rules-panel { padding:20px 12px; } }
+
+.heatmap-scroll { overflow-x:auto; max-width:100%; }
+.heatmap-scroll .plot { min-width:580px; }
+.heatmap-scroll:focus-visible { outline:3px solid #9bb3ff; outline-offset:2px; }
