@@ -151,7 +151,7 @@
             <a href="{{ url_for('home') }}">Home</a>
             <a href="{{ url_for('hshd_10') }}">HSHD_NUM = 10</a>
             <a href="{{ url_for('search_household') }}">Search HSHD_NUM</a>
-            <a href="{{ url_for('upload_data_web') }}">Upload Data</a>
+            {% if can_replace_retail(user) %}<a href="{{ url_for('upload_data_web') }}">Upload Data</a>{% endif %}
             <a href="#" class="placeholder">TBD 3</a>
         </nav>
         <div class="nav-user">

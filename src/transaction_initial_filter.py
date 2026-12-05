@@ -1,28 +1,30 @@
-#  filter transactions dataset to only include the last seven days of transaction data for each of the following five months: August, September, October, November, and December
+"""Validate all original datasets; optionally export eligible transactions to a NEW file."""
+import argparse
+import csv
+from pathlib import Path
+try:
+    from .retail_data import SCHEMAS, ValidationError, validate_datasets
+except ImportError:
+    from retail_data import SCHEMAS, ValidationError, validate_datasets
 
-import pandas as pd
 
-transactions = pd.read_csv("400_transactions.csv")
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "The_Complete_Retail_Journey_Sample")
+    parser.add_argument("--output", type=Path, help="New output CSV; existing files are never overwritten")
+    args = parser.parse_args()
+    try:
+        data = validate_datasets(args.data_dir / "400_households.csv", args.data_dir / "400_transactions.csv", args.data_dir / "400_products.csv")
+    except ValidationError as exc:
+        parser.exit(1, str(exc) + "\n" + exc.counts.summary() + "\n")
+    print(data.counts.summary())
+    if args.output:
+        with args.output.open("x", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=SCHEMAS["transactions"])
+            writer.writeheader()
+            writer.writerows(data.transactions)
+        print(f"Created {args.output}; original datasets unchanged.")
 
-# Strip leading/trailing whitespace from column names
-transactions.columns = transactions.columns.str.strip()
 
-# Look for a date column like 'PURCHASE_' or 'DATE'
-date_col = next(
-    (c for c in transactions.columns if c.lower().rstrip("_") in {"date", "purchase"}),
-    None,
-)
-
-if date_col:
-    parsed_date = pd.to_datetime(transactions[date_col], errors="coerce")
-    target_months = {8, 9, 10, 11, 12}
-    last_day_of_month = parsed_date.dt.days_in_month
-    mask = parsed_date.dt.month.isin(target_months) & (
-        parsed_date.dt.day >= (last_day_of_month - 6)
-    )
-    filtered_transactions = transactions[mask]
-else:
-    raise KeyError(f"Could not find date/purchase column in: {list(transactions.columns)}")
-
-filtered_transactions.to_csv("filtered_transactions.csv", index=False)
-print(f"Using column '{date_col}' -> Saved {len(filtered_transactions)} rows to filtered_transactions.csv")
+if __name__ == "__main__":
+    main()

@@ -1,24 +1,26 @@
 import os
-from flask import Flask, flash, redirect, render_template, request, session, url_for
+import secrets
+from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import text
 from werkzeug.security import check_password_hash, generate_password_hash
-import pandas as pd
+try:
+    from .retail_data import ValidationError, identifier, validate_datasets
+    from .retail_store import RetailSchemaError, fetch_household, normalize_database_url, replace_datasets
+except ImportError:
+    from retail_data import ValidationError, identifier, validate_datasets
+    from retail_store import RetailSchemaError, fetch_household, normalize_database_url, replace_datasets
 
 # Initialize Flask app and session secret key
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-this-secret-before-deploying")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 # Read DB URL from environment; fall back to local SQLite
 database_url = os.environ.get("DATABASE_URL", "sqlite:///users.db")
 
-# Normalize driver prefixes for SQLAlchemy
-if database_url.startswith("mssql://"):
-    database_url = database_url.replace("mssql://", "mssql+pyodbc://", 1)
-elif database_url.startswith("postgres://"):
-    database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
-elif database_url.startswith("postgresql://"):
-    database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+database_url = normalize_database_url(database_url)
+# Replacement is denied unless an operator explicitly lists an existing username.
+app.config["RETAIL_ADMIN_USERS"] = {name.strip() for name in os.environ.get("RETAIL_ADMIN_USERS", "").split(",") if name.strip()}
+app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
 
 app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 db = SQLAlchemy(app)
@@ -38,7 +40,7 @@ def init_db():
         with app.app_context():
             db.create_all()
     except Exception as exc:
-        app.logger.warning("Database initialization skipped/failed at startup: %s", exc)
+        app.logger.warning("Database initialization failed (%s)", type(exc).__name__)
 
 
 init_db()
@@ -46,42 +48,21 @@ init_db()
 
 # Fetch joined, sorted retail rows for a given household number
 def fetch_household_rows(hshd_num: int):
-    query = text("""
-        SELECT
-            t.HSHD_NUM,
-            t.BASKET_NUM,
-            t.PURCHASE_ AS [DATE],
-            t.PRODUCT_NUM,
-            p.DEPARTMENT,
-            p.COMMODITY,
-            t.SPEND,
-            t.UNITS,
-            t.STORE_R,
-            h.L,
-            h.AGE_RANGE,
-            h.MARITAL,
-            h.INCOME_RANGE,
-            h.HOMEOWNER,
-            h.HSHD_COMPOSITION,
-            h.HH_SIZE,
-            h.CHILDREN
-        FROM dbo.transactions AS t
-        INNER JOIN dbo.households AS h
-            ON CAST(t.HSHD_NUM AS NVARCHAR(50)) = CAST(h.HSHD_NUM AS NVARCHAR(50))
-        INNER JOIN dbo.products AS p
-            ON CAST(t.PRODUCT_NUM AS NVARCHAR(50)) = CAST(p.PRODUCT_NUM AS NVARCHAR(50))
-        WHERE CAST(t.HSHD_NUM AS INT) = :hshd_num
-        ORDER BY
-            CAST(t.HSHD_NUM AS INT) ASC,
-            CAST(t.BASKET_NUM AS BIGINT) ASC,
-            t.PURCHASE_ ASC,
-            CAST(t.PRODUCT_NUM AS INT) ASC,
-            p.DEPARTMENT ASC,
-            p.COMMODITY ASC
-    """)
+    return fetch_household(db.engine, hshd_num)
 
-    with db.engine.connect() as conn:
-        return conn.execute(query, {"hshd_num": hshd_num}).mappings().all()
+
+def can_replace_retail(user):
+    return bool(user and user.username in app.config["RETAIL_ADMIN_USERS"])
+
+
+@app.context_processor
+def retail_permissions():
+    return {"can_replace_retail": can_replace_retail}
+
+
+@app.errorhandler(413)
+def upload_too_large(_):
+    return "Upload exceeds the 200 MiB request limit. No retail data was replaced.", 413
 
 
 # Home page: shows login/register forms or signed-in user view
@@ -152,13 +133,15 @@ def hshd_10():
         return redirect(url_for("home"))
 
     rows = []
+    query_error = False
     try:
         rows = fetch_household_rows(10)
     except Exception as exc:
-        app.logger.warning("Failed to query HSHD_NUM=10: %s", exc)
+        query_error = True
+        app.logger.warning("Household query failed (%s)", type(exc).__name__)
         flash("Unable to load household data right now. Please try again.")
 
-    return render_template("hshd10.html", user=user, rows=rows)
+    return render_template("hshd10.html", user=user, rows=rows, query_error=query_error), 503 if query_error else 200
 
 
 # Protected view: search joined retail data by user-entered HSHD_NUM
@@ -173,6 +156,7 @@ def search_household():
     rows = []
     hshd_num = None
     searched = False
+    query_error = False
 
     # Read input from POST form or GET query string (?hshd_num=...)
     if request.method == "POST":
@@ -183,12 +167,13 @@ def search_household():
     if raw_value:
         searched = True
         try:
-            hshd_num = int(raw_value)
+            hshd_num = int(identifier(raw_value, "HSHD_NUM"))
             rows = fetch_household_rows(hshd_num)
         except ValueError:
             flash("Please enter a valid numeric HSHD_NUM.")
         except Exception as exc:
-            app.logger.warning("Failed to search HSHD_NUM=%s: %s", raw_value, exc)
+            query_error = True
+            app.logger.warning("Household search failed (%s)", type(exc).__name__)
             flash("Unable to search household data right now. Please try again.")
 
     return render_template(
@@ -198,10 +183,11 @@ def search_household():
         hshd_num=hshd_num,
         raw_value=raw_value,
         searched=searched,
-    )
+        query_error=query_error,
+    ), 503 if query_error else 200
 
 
-# Protected view: Upload all 3 CSV files and load them into the database (matching upload_data.py)
+# A complete, validated replacement is restricted to explicitly authorized users.
 @app.route("/upload", methods=["GET", "POST"])
 def upload_data_web():
     user_id = session.get("user_id")
@@ -209,50 +195,34 @@ def upload_data_web():
     if not user:
         flash("Please log in to access this page.")
         return redirect(url_for("home"))
-
+    if not can_replace_retail(user):
+        return "Retail replacement requires an authorized administrator.", 403
+    if "upload_csrf" not in session:
+        session["upload_csrf"] = secrets.token_urlsafe(32)
     if request.method == "POST":
+        if not secrets.compare_digest(session["upload_csrf"].encode(), request.form.get("csrf_token", "").encode()):
+            abort(400, description="Invalid upload form token. Reload the upload page and try again.")
+        files = [request.files.get(name) for name in ("households", "transactions", "products")]
+        if any(f is None or not f.filename or not f.filename.lower().endswith(".csv") for f in files):
+            flash("Provide all three CSV files. No retail data was replaced.")
+            return render_template("upload_r5.html", user=user), 400
         try:
-            # Check if all 3 files are provided in the request
-            if (
-                "households" not in request.files
-                or "transactions" not in request.files
-                or "products" not in request.files
-            ):
-                flash("Please upload all three required CSV files.")
-                return redirect(request.url)
-
-            h_file = request.files["households"]
-            t_file = request.files["transactions"]
-            p_file = request.files["products"]
-
-            if h_file.filename == "" or t_file.filename == "" or p_file.filename == "":
-                flash("One or more selected files are empty.")
-                return redirect(request.url)
-
-            # Read uploaded files directly using pandas (just like upload_data.py)
-            households_df = pd.read_csv(h_file)
-            transactions_df = pd.read_csv(t_file)
-            products_df = pd.read_csv(p_file)
-
-            # Clean column names and replace null values
-            for df in (households_df, transactions_df, products_df):
-                df.columns = df.columns.str.strip()
-                df.replace({"null": None, "NULL": None, "": None}, inplace=True)
-
-            # Write/replace tables in the database using the SQLAlchemy engine
-            engine = db.engine
-            households_df.to_sql("households", con=engine, schema="dbo", if_exists="replace", index=False)
-            transactions_df.to_sql("transactions", con=engine, schema="dbo", if_exists="replace", index=False)
-            products_df.to_sql("products", con=engine, schema="dbo", if_exists="replace", index=False)
-
-            flash("Successfully uploaded and loaded data into the database!")
-            return redirect(url_for("search_household"))
-
+            data = validate_datasets(*(f.stream for f in files))
+        except ValidationError as exc:
+            return render_template("upload_r5.html", user=user, counts=exc.counts,
+                                   validation_errors=exc.errors), 400
+        try:
+            replace_datasets(db.engine, data)
+        except RetailSchemaError as exc:
+            # This exception contains only our fixed operator guidance.
+            return render_template("upload_r5.html", user=user, counts=data.counts,
+                                   validation_errors=[str(exc)]), 409
         except Exception as exc:
-            app.logger.error("Data upload failed: %s", exc)
-            flash(f"Error loading data: {exc}")
-            return redirect(request.url)
-
+            app.logger.error("Retail replacement failed (%s)", type(exc).__name__)
+            return render_template("upload_r5.html", user=user, counts=data.counts,
+                                   validation_errors=["Database replacement failed. No retail changes were committed. Please contact the administrator."]), 503
+        flash("Retail datasets successfully replaced. " + data.counts.summary())
+        return redirect(url_for("search_household"))
     return render_template("upload_r5.html", user=user)
 
 

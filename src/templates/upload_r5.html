@@ -4,11 +4,15 @@
 
 {% block content %}
 <h2>Upload New Retail Datasets</h2>
-<p style="text-align: center;">Upload new CSV files for households, transactions, and products to replace or update the
-    database records.</p>
+<p style="text-align: center;">Upload all three CSV files to completely replace the retail datasets. User accounts are preserved.
+    Every record is validated before replacement. Only August 25–31, September 24–30, October 25–31,
+    November 24–30, and December 25–31 are retained for each year.</p>
 
+{% if counts %}<p>{{ counts.summary() }} No replacement was committed. Counts describe parsed records; unreadable CSV files can stop counting early.</p>{% endif %}
+{% if validation_errors %}<ul>{% for error in validation_errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
 <section>
     <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ session.upload_csrf }}">
         <label for="households-file">Households CSV File</label>
         <input id="households-file" name="households" type="file" accept=".csv" required>
 
@@ -18,7 +22,7 @@
         <label for="products-file">Products CSV File</label>
         <input id="products-file" name="products" type="file" accept=".csv" required>
 
-        <button type="submit">Upload and Load Data</button>
+        <button type="submit">Validate and Replace Retail Data</button>
     </form>
 </section>
 {% endblock %}

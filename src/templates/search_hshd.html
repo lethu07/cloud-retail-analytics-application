@@ -53,19 +53,19 @@
                 <td>{{ r.UNITS }}</td>
                 <td>{{ r.STORE_R }}</td>
                 <td>{{ r.L }}</td>
-                <td>{{ r.AGE_RANGE }}</td>
-                <td>{{ r.MARITAL }}</td>
-                <td>{{ r.INCOME_RANGE }}</td>
-                <td>{{ r.HOMEOWNER }}</td>
-                <td>{{ r.HSHD_COMPOSITION }}</td>
-                <td>{{ r.HH_SIZE }}</td>
-                <td>{{ r.CHILDREN }}</td>
+                <td>{{ r.AGE_RANGE if r.AGE_RANGE is not none else "Unknown" }}</td>
+                <td>{{ r.MARITAL if r.MARITAL is not none else "Unknown" }}</td>
+                <td>{{ r.INCOME_RANGE if r.INCOME_RANGE is not none else "Unknown" }}</td>
+                <td>{{ r.HOMEOWNER if r.HOMEOWNER is not none else "Unknown" }}</td>
+                <td>{{ r.HSHD_COMPOSITION if r.HSHD_COMPOSITION is not none else "Unknown" }}</td>
+                <td>{{ r.HH_SIZE if r.HH_SIZE is not none else "Unknown" }}</td>
+                <td>{{ r.CHILDREN if r.CHILDREN is not none else "Unknown" }}</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
-{% elif searched and hshd_num is not none %}
+{% elif searched and hshd_num is not none and not query_error %}
 <p style="text-align: center;">No matching records found for HSHD_NUM = {{ hshd_num }}.</p>
 {% endif %}
 {% endblock %}
