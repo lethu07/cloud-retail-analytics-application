@@ -1,10 +1,17 @@
 import os
 import secrets
+import re
+import click
 from functools import lru_cache
 from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 try:
+    from .login_throttling import install_login_throttling
+    from .configuration import settings
+    from .retail_store import ensure_schema
     from .demand_forecasting import build_forecasting
     from .churn_analysis import build_churn_analysis
     from .basket_analysis import build_basket_analysis
@@ -12,6 +19,9 @@ try:
     from .retail_data import ValidationError, identifier, validate_datasets
     from .retail_store import RetailSchemaError, fetch_household, normalize_database_url, replace_datasets
 except ImportError:
+    from login_throttling import install_login_throttling
+    from configuration import settings
+    from retail_store import ensure_schema
     from demand_forecasting import build_forecasting
     from churn_analysis import build_churn_analysis
     from basket_analysis import build_basket_analysis
@@ -21,17 +31,10 @@ except ImportError:
 
 # Initialize Flask app and session secret key
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config.update(settings(os.environ))
+if not app.config["SECRET_KEY"]:
+    app.config["SECRET_KEY"] = secrets.token_hex(32)  # Local single-process fallback only.
 
-# Read DB URL from environment; fall back to local SQLite
-database_url = os.environ.get("DATABASE_URL", "sqlite:///users.db")
-
-database_url = normalize_database_url(database_url)
-# Replacement is denied unless an operator explicitly lists an existing username.
-app.config["RETAIL_ADMIN_USERS"] = {name.strip() for name in os.environ.get("RETAIL_ADMIN_USERS", "").split(",") if name.strip()}
-app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
-
-app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 db = SQLAlchemy(app)
 
 
@@ -52,7 +55,8 @@ def init_db():
         app.logger.warning("Database initialization failed (%s)", type(exc).__name__)
 
 
-init_db()
+if not app.config["PRODUCTION"]:
+    init_db()
 
 
 # Fetch joined, sorted retail rows for a given household number
@@ -82,43 +86,94 @@ def home():
     return render_template("index.html", user=user)
 
 
-# Register a new user and log them into the session
+def valid_account(username, email, password):
+    return (0 < len(username) <= 80 and not any(ord(c) < 32 for c in username)
+            and len(email) <= 254 and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
+            and 8 <= len(password) <= 256)
+
+
+def csrf_token():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_urlsafe(32)
+    return session["csrf_token"]
+
+
+def require_csrf():
+    expected = session.get("csrf_token", "")
+    supplied = request.form.get("csrf_token", "") or request.headers.get("X-CSRF-Token", "")
+    if not expected or not secrets.compare_digest(expected.encode(), supplied.encode()):
+        abort(400, description="Invalid form token. Reload the page and try again.")
+
+
+@app.before_request
+def protect_forms():
+    # Upload performs authorization first, then the same CSRF check below.
+    if request.method == "POST" and request.endpoint != "upload_data_web":
+        require_csrf()
+
+
+@app.context_processor
+def form_security():
+    return {"csrf_token": csrf_token}
+
+
+@app.after_request
+def response_security(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    if response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "private, no-store"
+    if app.config["PRODUCTION"]:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
+
+@app.errorhandler(SQLAlchemyError)
+def database_unavailable(exc):
+    db.session.rollback()
+    app.logger.warning("Database request failed (%s)", type(exc).__name__)
+    return "The database is temporarily unavailable. Please retry or contact the administrator.", 503
+
+
 @app.route("/register", methods=["POST"])
 def register():
-    username = request.form["username"].strip()
-    email = request.form["email"].strip().lower()
-    password = request.form["password"]
-
-    # Basic input and duplicate checks
-    if not username or not email or len(password) < 8:
-        flash("Enter a username and email, and use a password with at least 8 characters.")
+    username = request.form.get("username", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+    if not valid_account(username, email, password):
+        flash("Enter a username (up to 80 characters), valid email, and a password of 8–256 characters.")
         return redirect(url_for("home"))
-    if User.query.filter_by(username=username).first():
-        flash("That username is already registered.")
+    if app.config["PRODUCTION"] and username.casefold() in {u.casefold() for u in app.config["RETAIL_ADMIN_USERS"]}:
+        flash("This username is reserved. Contact the administrator.")
         return redirect(url_for("home"))
-    if User.query.filter_by(email=email).first():
-        flash("That email is already registered.")
+    if User.query.filter(func.lower(User.username) == username.lower()).first() or User.query.filter_by(email=email).first():
+        flash("That username or email is already registered.")
         return redirect(url_for("home"))
-
-    # Hash password before storing
-    user = User(
-        username=username,
-        email=email,
-        password_hash=generate_password_hash(password),
-    )
+    user = User(username=username,email=email,password_hash=generate_password_hash(password))
     db.session.add(user)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash("That username or email is already registered.")
+        return redirect(url_for("home"))
+    session.clear()
     session["user_id"] = user.id
+    session.permanent = True
     flash("Account created.")
     return redirect(url_for("home"))
 
 
-# Authenticate existing user credentials
 @app.route("/login", methods=["POST"])
 def login():
-    user = User.query.filter_by(username=request.form["username"].strip()).first()
-    if user and check_password_hash(user.password_hash, request.form["password"]):
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    user = User.query.filter(func.lower(User.username) == username.lower()).first() if 0 < len(username) <= 80 else None
+    if user and len(password) <= 256 and check_password_hash(user.password_hash, password):
+        session.clear()
         session["user_id"] = user.id
+        session.permanent = True
         flash("You are logged in.")
     else:
         flash("Username or password is incorrect.")
@@ -207,8 +262,9 @@ def upload_data_web():
     if not can_replace_retail(user):
         return "Retail replacement requires an authorized administrator.", 403
     if "upload_csrf" not in session:
-        session["upload_csrf"] = secrets.token_urlsafe(32)
+        session["upload_csrf"] = csrf_token()
     if request.method == "POST":
+        require_csrf()
         if not secrets.compare_digest(session["upload_csrf"].encode(), request.form.get("csrf_token", "").encode()):
             abort(400, description="Invalid upload form token. Reload the upload page and try again.")
         files = [request.files.get(name) for name in ("households", "transactions", "products")]
@@ -332,6 +388,40 @@ def dashboard_plotly():
     response = Response(plotly_javascript(), mimetype="application/javascript")
     response.headers["Cache-Control"] = "private, max-age=86400"
     return response
+
+
+@app.cli.command("init-schema")
+def initialize_schema():
+    """Explicit, non-destructive initialization; legacy retail tables are refused."""
+    try:
+        ensure_schema(db.engine)
+        db.create_all()
+    except Exception as exc:
+        raise click.ClickException(f"Schema initialization refused/failed ({type(exc).__name__}). Back up and review the schema; no automatic legacy migration is performed.") from None
+    click.echo("Typed retail schema and authentication table are present. Existing rows preserved.")
+
+
+@app.cli.command("create-admin")
+@click.option("--username", prompt=True)
+@click.option("--email", prompt=True)
+@click.password_option()
+def create_admin(username, email, password):
+    """Bootstrap an allowlisted administrator using hidden password entry."""
+    username, email = username.strip(), email.strip().lower()
+    if username not in app.config["RETAIL_ADMIN_USERS"] or not valid_account(username,email,password):
+        raise click.ClickException("Use an exact RETAIL_ADMIN_USERS username, a valid email, and an 8–256 character password.")
+    if User.query.filter(func.lower(User.username) == username.lower()).first() or User.query.filter_by(email=email).first():
+        raise click.ClickException("An account already exists. Verify its owner before granting administrator access.")
+    db.session.add(User(username=username,email=email,password_hash=generate_password_hash(password)))
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise click.ClickException("Administrator creation failed. Verify the schema and configuration.") from None
+    click.echo("Administrator account created. Password was hashed; no password was printed.")
+
+
+login_limiter = install_login_throttling(app)
 
 
 if __name__ == "__main__":

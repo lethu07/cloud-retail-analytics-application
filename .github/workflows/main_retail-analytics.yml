@@ -1,66 +1,63 @@
-# Docs for the Azure Web Apps Deploy action: https://github.com/Azure/webapps-deploy
-# More GitHub Actions for Azure: https://github.com/Azure/actions
-# More info on Python, GitHub Actions, and Azure App Service: https://aka.ms/python-webapps-actions
-
-name: Build and deploy Python app to Azure Web App - retail-analytics
+name: Validate and explicitly deploy retail analytics
 
 on:
   push:
-    branches:
-      - 'main'
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy to the existing Azure app AFTER reviewing the readiness runbook'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read #This is required for actions/checkout
-
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python version
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-
-      # 🛠️ Local Build Section (Optional)
-      # The following section in your workflow is designed to catch build issues early on the client side, before deployment. This can be helpful for debugging and validation. However, if this step significantly increases deployment time and early detection is not critical for your workflow, you may remove this section to streamline the deployment process.
-      - name: Create and Start virtual environment and Install dependencies
+          python-version: '3.12'
+      - name: Install and check dependencies
         run: |
-          python -m venv antenv
-          source antenv/bin/activate
-          pip install -r requirements.txt
-                
-      # By default, when you enable GitHub CI/CD integration through the Azure portal, the platform automatically sets the SCM_DO_BUILD_DURING_DEPLOYMENT application setting to true. This triggers the use of Oryx, a build engine that handles application compilation and dependency installation (e.g., pip install) directly on the platform during deployment. Hence, we exclude the antenv virtual environment directory from the deployment artifact to reduce the payload size. 
-      - name: Upload artifact for deployment jobs
-        uses: actions/upload-artifact@v4
+          python -m pip install -r requirements-test.txt
+          python -m pip check
+      - name: Synthetic and security regression tests
+        env:
+          APP_ENV: testing
+          DATABASE_URL: 'sqlite://'
+          SECRET_KEY: 'ci-only-not-a-production-secret'
+          RETAIL_SKIP_ORIGINAL_DATA_TESTS: '1'
+        run: python -B -m unittest discover -s tests -v
+      # The original assignment CSVs are intentionally not in Git. Full original-
+      # data acceptance must be executed locally before approving deployment.
+      - name: Build explicit runtime artifact
+        run: python scripts/package_source.py --output .artifacts/python-app.zip
+      - uses: actions/upload-artifact@v4
         with:
           name: python-app
-          path: |
-            .
-            !antenv/
-
-      # 🚫 Opting Out of Oryx Build
-      # If you prefer to disable the Oryx build process during deployment, follow these steps:
-      # 1. Remove the SCM_DO_BUILD_DURING_DEPLOYMENT app setting from your Azure App Service Environment variables.
-      # 2. Refer to sample workflows for alternative deployment strategies: https://github.com/Azure/actions-workflow-samples/tree/master/AppService
-      
+          path: .artifacts/python-app.zip
 
   deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy
     runs-on: ubuntu-latest
     needs: build
-    
+    environment: production
     steps:
-      - name: Download artifact from build job
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: python-app
-      
-      - name: 'Deploy to Azure Web App'
+      - name: Deploy the reviewed artifact
         uses: azure/webapps-deploy@v3
-        id: deploy-to-webapp
         with:
-          app-name: 'retail-analytics'
-          slot-name: 'Production'
+          app-name: retail-analytics
+          slot-name: Production
+          package: python-app.zip
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_46AA393C36C442AF8237FDA52EFEA5C0 }}
+      # The operator must separately configure HTTPS-only, Python 3.12,
+      # SCM_DO_BUILD_DURING_DEPLOYMENT=true, environment secrets, and the startup
+      # command `bash startup.sh`; none is inferred from action success.

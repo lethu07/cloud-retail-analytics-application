@@ -9,6 +9,7 @@
 
 <section style="margin-bottom: 24px;">
     <form method="post" action="{{ url_for('search_household') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="hshd-num">Enter HSHD_NUM</label>
         <input id="hshd-num" name="hshd_num" type="number" value="{{ raw_value }}" placeholder="e.g., 10" required>
         <button type="submit">Search</button>

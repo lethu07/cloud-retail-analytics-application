@@ -30,7 +30,9 @@ tempfile.tempdir = str(ARTIFACTS)
 os.environ['DATABASE_URL'] = 'sqlite://'
 os.environ['SECRET_KEY'] = 'local-tests-only-secret'
 os.environ['RETAIL_ADMIN_USERS'] = 'admin'
+from security_client import csrf_client, ensure_isolated
 from src.app import app, db, User
+ensure_isolated(app)
 
 
 def csv_bytes(table, records, padded=False):
@@ -230,7 +232,7 @@ class WebTests(unittest.TestCase):
         retail_tables(db.engine)[0].drop_all(db.engine)
         db.drop_all();db.create_all()
         replace_datasets(db.engine,validate_fixture())
-        self.client=app.test_client()
+        self.client=csrf_client(app)
         self.client.post('/register',data={'username':'admin','email':'admin@example.com','password':'password123'})
 
     def tearDown(self):
@@ -297,6 +299,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.client.get('/hshd10').status_code,200)
         self.assertIn(b'Unknown',self.client.get('/hshd10').data)
 
+    @unittest.skipIf(os.environ.get("RETAIL_SKIP_ORIGINAL_DATA_TESTS") == "1", "Original CSV upload acceptance is required locally; original data is excluded from CI.")
     def test_original_csv_web_upload_and_subsequent_search(self):
         self.client.get('/upload')
         with self.client.session_transaction() as session:token=session['upload_csrf']
@@ -335,6 +338,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(User.query.count(),1)
 
 
+@unittest.skipIf(os.environ.get("RETAIL_SKIP_ORIGINAL_DATA_TESTS") == "1", "Original assignment CSVs are unavailable in public CI; full local acceptance is required.")
 class OriginalDatasetAcceptanceTests(unittest.TestCase):
     def test_original_csv_pipeline_database_metrics_and_household10(self):
         paths={name:ROOT/'The_Complete_Retail_Journey_Sample'/f'400_{name}.csv' for name in ('households','transactions','products')}
@@ -353,7 +357,7 @@ class OriginalDatasetAcceptanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ARTIFACTS) as folder:
             engine=create_engine('sqlite:///'+str(Path(folder)/'acceptance.db'))
             try:
-                command=[sys.executable,'-B','src/upload_initial_data.py','--data-dir',str(paths['households'].parent),'--database-url','sqlite:///'+str(Path(folder)/'acceptance.db')]
+                command=[sys.executable,'-B','-c',"import sys,runpy; sys.path.insert(0,'tests'); import security_client; sys.argv[0]='src/upload_initial_data.py'; runpy.run_module('src.upload_initial_data',run_name='__main__')",'--data-dir',str(paths['households'].parent),'--database-url','sqlite:///'+str(Path(folder)/'acceptance.db')]
                 result=subprocess.run(command,cwd=ROOT,capture_output=True,text=True,check=True)
                 for expected_count in ('original 922,008','accepted 84,609','excluded by date window 837,399','rejected 0'):
                     self.assertIn(expected_count,result.stdout)

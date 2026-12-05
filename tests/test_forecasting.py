@@ -24,7 +24,9 @@ from src.retail_store import replace_datasets, retail_tables
 ROOT=Path(__file__).resolve().parents[1];ARTIFACTS=ROOT/'.test-artifacts';ARTIFACTS.mkdir(exist_ok=True)
 tempfile.tempdir=str(ARTIFACTS)
 os.environ['DATABASE_URL']='sqlite://';os.environ['SECRET_KEY']='local-tests-only-secret';os.environ['RETAIL_ADMIN_USERS']='admin'
+from security_client import csrf_client, ensure_isolated
 from src.app import app, db
+ensure_isolated(app)
 
 
 def calendar_fixture(years):
@@ -211,7 +213,7 @@ class ForecastWebTests(unittest.TestCase):
     def setUp(self):
         app.config.update(TESTING=True,RETAIL_ADMIN_USERS={'admin'})
         self.ctx=app.app_context();self.ctx.push();db.session.remove();retail_tables(db.engine)[0].drop_all(db.engine);db.drop_all();db.create_all()
-        replace_datasets(db.engine,validated());self.client=app.test_client()
+        replace_datasets(db.engine,validated());self.client=csrf_client(app)
         self.client.post('/register',data={'username':'admin','email':'admin@example.com','password':'password123'})
         self.calendar=patch('src.demand_forecasting.load_calendar',side_effect=calendar_fixture);self.calendar.start()
     def tearDown(self):self.calendar.stop();db.session.remove();self.ctx.pop()
@@ -251,6 +253,7 @@ class ForecastWebTests(unittest.TestCase):
         self.assertEqual(self.client.get('/demand-forecasting').status_code,200)
 
 
+@unittest.skipIf(os.environ.get("RETAIL_SKIP_ORIGINAL_DATA_TESTS") == "1", "Original assignment CSVs are unavailable in public CI; full local acceptance is required.")
 class ForecastOriginalAcceptanceTests(unittest.TestCase):
     def test_original_daily_counts_and_deterministic_genuine_calendar_snapshot(self):
         source=ROOT/'The_Complete_Retail_Journey_Sample'

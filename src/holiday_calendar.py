@@ -10,7 +10,7 @@ import urllib.request
 SOURCE = 'Nager.Date public holiday API v3 (US federal holiday families)'
 URL = 'https://date.nager.at/api/v3/PublicHolidays/{year}/US'
 DOCUMENTATION = 'https://nagerholidays.com/api'
-CACHE_DIR = Path(__file__).resolve().parents[1] / '.cache' / 'holiday-calendar'
+CACHE_DIR = Path(os.environ.get('HOLIDAY_CACHE_DIR', str(Path(__file__).resolve().parents[1] / '.cache' / 'holiday-calendar')))
 FEDERAL_NAMES = {"New Year's Day", 'Martin Luther King, Jr. Day', "Washington's Birthday", 'Memorial Day',
                  'Juneteenth National Independence Day', 'Juneteenth', 'Independence Day', 'Labor Day',
                  'Columbus Day', 'Veterans Day', 'Thanksgiving Day', 'Christmas Day'}
@@ -113,3 +113,23 @@ def load_calendar(years,cache_dir=None,refresh=False,fetcher=None,now=None):
     return dict(available=available,records=sorted(merged.values(),key=lambda r:(r['date'],r['name'])) if available else [],
                 statuses=statuses,source=SOURCE,documentation=DOCUMENTATION,
                 message='Validated provider dates; includes US observed-holiday adjustments. No local-store closure is inferred.' if available else 'External holiday data is unavailable or incomplete. Holiday features and holiday-model results are withheld; no dates are invented.')
+
+
+def main():
+    import argparse
+    parser=argparse.ArgumentParser(description="Initialize a genuine holiday cache without accessing a retail database.")
+    parser.add_argument("--years",required=True,help="Comma-separated eligible retail years, e.g. 2018,2019")
+    parser.add_argument("--refresh",action="store_true")
+    args=parser.parse_args()
+    try:
+        years=[int(y.strip()) for y in args.years.split(',')]
+        if not years or any(not 1<=y<=9999 for y in years):raise ValueError
+    except ValueError:parser.error("Years must be comma-separated integers from 1 through 9999.")
+    result=load_calendar(years,refresh=args.refresh)
+    for item in result['statuses']:
+        print(f"{item['year']}: {item['status']}; retrieved={item['retrieved_at'] or 'unavailable'}; source={item['url']}")
+    print(result['message'])
+    if not result['available']:raise SystemExit(1)
+
+
+if __name__=='__main__':main()

@@ -24,7 +24,9 @@ tempfile.tempdir=str(ARTIFACTS)
 os.environ['DATABASE_URL']='sqlite://'
 os.environ['SECRET_KEY']='local-tests-only-secret'
 os.environ['RETAIL_ADMIN_USERS']='admin'
+from security_client import csrf_client, ensure_isolated
 from src.app import app, db
+ensure_isolated(app)
 
 
 def fixture_rows():
@@ -190,7 +192,7 @@ class ChurnWebTests(unittest.TestCase):
     def setUp(self):
         app.config.update(TESTING=True,RETAIL_ADMIN_USERS={'admin'})
         self.ctx=app.app_context();self.ctx.push();db.session.remove();retail_tables(db.engine)[0].drop_all(db.engine);db.drop_all();db.create_all()
-        replace_datasets(db.engine,validated());self.client=app.test_client()
+        replace_datasets(db.engine,validated());self.client=csrf_client(app)
         self.client.post('/register',data={'username':'admin','email':'admin@example.com','password':'password123'})
     def tearDown(self):db.session.remove();self.ctx.pop()
 
@@ -224,6 +226,7 @@ class ChurnWebTests(unittest.TestCase):
             self.assertEqual(self.client.get(path).status_code,200)
 
 
+@unittest.skipIf(os.environ.get("RETAIL_SKIP_ORIGINAL_DATA_TESTS") == "1", "Original assignment CSVs are unavailable in public CI; full local acceptance is required.")
 class ChurnOriginalAcceptanceTests(unittest.TestCase):
     def test_independent_csv_diagnostics_features_and_actual_risk_counts(self):
         source=ROOT/'The_Complete_Retail_Journey_Sample'

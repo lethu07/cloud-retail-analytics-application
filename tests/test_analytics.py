@@ -26,7 +26,9 @@ tempfile.tempdir=str(ARTIFACTS)
 os.environ['DATABASE_URL']='sqlite://'
 os.environ['SECRET_KEY']='local-tests-only-secret'
 os.environ['RETAIL_ADMIN_USERS']='admin'
+from security_client import csrf_client, ensure_isolated
 from src.app import app, db
+ensure_isolated(app)
 
 
 def fixture_rows():
@@ -167,7 +169,7 @@ class DashboardWebTests(unittest.TestCase):
         self.ctx=app.app_context();self.ctx.push()
         db.session.remove();retail_tables(db.engine)[0].drop_all(db.engine);db.drop_all();db.create_all()
         replace_datasets(db.engine,validated())
-        self.client=app.test_client()
+        self.client=csrf_client(app)
         self.client.post('/register',data={'username':'viewer','email':'viewer@example.com','password':'password123'})
 
     def tearDown(self):
@@ -235,6 +237,7 @@ class DashboardWebTests(unittest.TestCase):
         self.assertIn(b'&lt;/script&gt;',response.data)
 
 
+@unittest.skipIf(os.environ.get("RETAIL_SKIP_ORIGINAL_DATA_TESTS") == "1", "Original assignment CSVs are unavailable in public CI; full local acceptance is required.")
 class DashboardOriginalAcceptanceTests(unittest.TestCase):
     def test_original_data_dashboard_baseline_and_actual_findings(self):
         source=ROOT/'The_Complete_Retail_Journey_Sample'
