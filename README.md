@@ -236,3 +236,87 @@ full original-file upload. SQLite NUMERIC storage has floating-point aggregation
 limits; Azure NUMERIC is the production monetary type, and the supplied baseline
 is checked to cents locally. Dashboard, basket recommendations, churn, CLV training,
 and forecasting are outside Phase 2.
+
+## Phase 3: interactive analytics dashboard
+
+After signing in, open **Analytics Dashboard** in the navigation, or visit
+http://127.0.0.1:5000/dashboard after restarting Flask. Install the updated
+requirements first (`python -m pip install -r requirements.txt`); Plotly 6.x is the
+only additional runtime dependency. No separate Dash server or external chart CDN
+is used. The existing application, authentication, upload workflow, and deployment
+workflow are preserved.
+
+### Dashboard features and definitions
+
+- Six cards: signed net spending, distinct baskets, active households, average net
+  basket value, signed net units, and distinct products. Transaction line-item
+  count and observed date coverage are shown separately.
+- Six filters: year, month, region, department, commodity, and loyalty membership.
+  Select any combination and click **Apply filters / refresh data**; **Reset all**
+  restores the eligible dataset. Options come from the current database, and stale
+  or invalid selections produce a safe reset message.
+- Eight interactive Plotly charts: monthly spending comparison, department
+  performance, top 10 commodities, loyalty spending, loyalty purchase frequency,
+  national/private-label spending, regional behavior, and income-category spending.
+  Hover details include distinct baskets, active households, net units, average
+  basket value, and frequency where relevant. Each chart has a data table.
+- Business findings and recommendations are calculated from the same filtered
+  observations. Group sizes and unknown income remain visible. Recommendations
+  describe opportunities to investigate; membership correlations are not causal
+  claims and brand comparisons do not imply profit margins.
+- Responsive desktop/mobile layout, keyboard-accessible filters, safe empty/error
+  states, and local delivery of the installed Plotly JavaScript bundle.
+
+`src/analytics.py` performs one read-only joined SELECT with the mandatory date
+predicate. Options, selected records, cards, grouped charts, and insights derive
+from that same read. Each request reads the database anew, with no analytics cache;
+HTML responses use `Cache-Control: private, no-store`. Successful CSV replacements
+are reflected on the next dashboard refresh/filter request. An already open page
+is a snapshot and does not poll for background uploads.
+
+Every result is labeled as **sampled observation windows**, never full-month or
+full-year sales: August 25–31, September 24–30, October 25–31, November 24–30, and
+December 25–31 in available years. The dashboard does not assume a currency.
+Unknown demographics and signed values are retained. Unobserved windows are not
+filled with zero; a measured zero with transaction records remains zero.
+
+Average basket value = net spending from matching line items / distinct matching
+baskets. Department/commodity filters may select only part of a basket, so this
+is not always its full checkout value. Frequency = distinct matching baskets /
+active households in that group and selection; it is not annualized. Shared
+baskets can occur in multiple category/brand groups, so group basket counts should
+not be added to recover the global count. Monetary arithmetic uses Decimal through
+aggregation; conversion to floating-point is limited to chart coordinates.
+
+### Dashboard baseline and tests
+
+The unfiltered current local database and isolated original-data acceptance test
+both match: 84,609 line items, spending 318,336.86, 8,238 baskets, 347 active
+households, basket value 38.64, 108,513 net units, and 24,927 products.
+
+Computed sampled-window findings include FOOD spending of 257,100.25, GROCERY
+STAPLE spending of 66,423.37, EAST spending of 93,221.82, member/nonmember frequency
+of 24.35/21.91 baskets per active household, and national/private-label spending of
+226,135.95/92,200.91. Income is unknown for 50 active households; their spending of
+38,038.79 remains included. These describe the provided sample, not the retailer's
+full-year business.
+
+Run the entire suite, including the existing ingestion/search/upload tests:
+
+```sh
+python -B -m unittest discover -s tests -v
+```
+
+`tests/test_analytics.py` covers baseline reconciliation, all filters individually
+and combined, signed values, unknown income, group reconciliation, frequency,
+shared baskets, empty datasets/selections, invalid filters, mandatory-date defense,
+missing-window gaps, chart ranking, authentication, label escaping, safe database
+errors, and fresh results after actual CSV replacement. SQL Server query compilation
+is tested without connecting to Azure. The browser was also checked at 1440×1100
+and 390×844 using an isolated local preview database, with all eight charts
+rendering, working year/month filtering, and no JavaScript errors or page overflow.
+
+Validation and dashboard aggregation remain synchronous and in memory; cloud
+worker memory/latency should be measured before deployment. The dashboard itself
+makes no writes and no cloud access has been performed. Existing Azure schema
+migration and deployment prerequisites described in Phase 2 still apply.

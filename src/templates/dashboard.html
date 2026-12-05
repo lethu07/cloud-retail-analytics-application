@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Analytics Dashboard · Retail Analytics{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+{% endblock %}
+{% block content %}
+<div class="dashboard-shell">
+    <div class="dashboard-heading">
+        <div><p class="eyebrow">RETAIL INTELLIGENCE · SAMPLED OBSERVATION WINDOWS</p>
+            <h1>Understand the shopping journey</h1>
+            <p class="dashboard-subtitle">Explore spending, customer activity and category performance.</p>
+        </div>
+        <span class="window-badge">Aug–Dec · last seven days</span>
+    </div>
+    <aside class="scope-note"><strong>Scope of every result:</strong> August 25–31, September 24–30, October 25–31,
+        November 24–30 and December 25–31, for available years. These are sampled observation windows,
+        not full-month or full-year sales. No currency denomination is assumed.</aside>
+    {% if dashboard_error %}
+    <section class="dashboard-error" role="alert"><h2>Dashboard unavailable</h2><p>{{ dashboard_error }}</p>
+        <a href="{{ url_for('analytics_dashboard') }}">Reset filters and reload</a></section>
+    {% elif dashboard %}
+    {% set d = dashboard %}
+    <form class="filter-panel" method="get" action="{{ url_for('analytics_dashboard') }}" id="dashboard-filters">
+        <div class="filter-heading"><h2>Explore your data</h2><span>Filters apply to all cards, charts and insights</span></div>
+        <div class="filter-grid">
+        {% for name, label in [('year','Year'),('month','Month'),('region','Region'),('department','Department'),('commodity','Commodity'),('loyalty','Loyalty membership')] %}
+            <div><label for="filter-{{ name }}">{{ label }}</label>
+                <select id="filter-{{ name }}" name="{{ name }}">
+                    <option value="">{{ {'year':'All years','month':'All months','region':'All regions','department':'All departments','commodity':'All commodities','loyalty':'All memberships'}[name] }}</option>
+                    {% for value in d.options[name] %}
+                    <option value="{{ value }}" {% if d.selected[name] == value %}selected{% endif %}>
+                        {% if name == 'month' %}{{ {'8':'August','9':'September','10':'October','11':'November','12':'December'}[value] }}
+                        {% elif name == 'loyalty' %}{{ {'Y':'Member (Y)','N':'Nonmember (N)'}.get(value,value) }}
+                        {% else %}{{ value }}{% endif %}
+                    </option>
+                    {% endfor %}
+                </select></div>
+        {% endfor %}
+        </div>
+        <div class="filter-actions"><button type="submit">Apply filters / refresh data</button>
+            <a href="{{ url_for('analytics_dashboard') }}">Reset all</a>
+            <span>Fresh database read on every request · {{ d.generated_at }}</span></div>
+    </form>
+    <div class="selection-summary" aria-live="polite"><strong>{{ '{:,}'.format(d.kpis.records) }}</strong> matching transaction line items
+        {% if d.first_date %} · {{ d.kpis.observed_dates }} observed dates · {{ d.first_date }} to {{ d.last_date }}{% endif %}
+        {% if d.kpis.records != d.all_records %} · {{ '{:,}'.format(d.all_records) }} eligible records before filters{% endif %}</div>
+    <div class="kpi-grid">
+    {% for key, label, hint, kind in [
+        ('spending','Net spending','Signed spending from matching line items','decimal'),
+        ('baskets','Distinct baskets','Baskets containing matching line items','integer'),
+        ('households','Active households','Households with matching observations','integer'),
+        ('basket_value','Average net basket value','Matching net spending ÷ distinct matching baskets','decimal'),
+        ('units','Net units','Signed quantities; includes adjustments','integer'),
+        ('products','Unique products','Distinct matching product identifiers','integer')] %}
+        <section class="kpi-card" data-kpi="{{ key }}"><p>{{ label }}</p>
+            <strong>{% if d.kpis[key] is none %}—{% elif kind == 'decimal' %}{{ '{:,.2f}'.format(d.kpis[key]) }}{% else %}{{ '{:,}'.format(d.kpis[key]) }}{% endif %}</strong>
+            <small>{{ hint }}</small></section>
+    {% endfor %}
+    </div>
+    <p class="metric-note">Category filters may select only part of a basket. Basket value uses matching-line-item spending;
+        shared baskets can appear in multiple category groups. Frequency uses active households in the current selection.</p>
+    {% if not d.kpis.records %}<section class="empty-state"><h2>No matching observations</h2>
+        <p>Try a broader filter combination. An empty selection is not evidence of zero demand in unobserved periods.</p></section>{% endif %}
+    <div class="chart-grid">
+    {% for chart in d.charts %}
+        <section class="chart-panel {% if loop.first %}chart-wide{% endif %}">
+            <h2>{{ chart.title }}</h2><p>{{ chart.note }}</p>
+            <div id="chart-{{ chart.id }}" class="plot" role="img" aria-label="{{ chart.title }}. A data table follows."></div>
+            <details><summary>View data table</summary><div class="table-scroll"><table>
+                <caption>{{ chart.title }} · current filters</caption>
+                <thead><tr><th scope="col">Group / window</th><th scope="col">Net spending</th><th scope="col">Baskets</th><th scope="col">Households</th><th scope="col">Baskets / household</th></tr></thead>
+                <tbody>{% for row in chart.rows %}<tr><th scope="row">{{ row.label }}</th><td>{{ '{:,.2f}'.format(row.spending) }}</td><td>{{ '{:,}'.format(row.baskets) }}</td><td>{{ '{:,}'.format(row.households) }}</td><td>{{ '{:,.2f}'.format(row.frequency) }}</td></tr>{% endfor %}</tbody>
+            </table></div></details>
+        </section>
+    {% endfor %}
+    </div>
+    <section class="insights-panel"><p class="eyebrow">FROM THE CURRENT SELECTION</p><h2>Business insights &amp; next actions</h2>
+        <p class="insights-intro">Descriptive findings from sampled windows. Recommendations are opportunities to investigate, not causal conclusions.</p>
+        <div class="insight-grid">{% for insight in d.insights %}<article><h3>{{ insight.title }}</h3><p>{{ insight.finding }}</p><p class="recommendation"><strong>Next action:</strong> {{ insight.recommendation }}</p></article>{% endfor %}</div>
+    </section>
+    <p class="metric-note">Unknown demographics remain Unknown. Signed spending and units are retained. Missing dates and unobserved periods are never filled with zero.</p>
+    {% if d.charts %}
+    <p id="chart-status" class="chart-status" role="status">Loading interactive charts… Data tables are available below each chart.</p>
+    <script id="dashboard-chart-data" type="application/json">{{ d.charts|tojson }}</script>
+    <script defer src="{{ url_for('dashboard_plotly') }}"></script>
+    <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

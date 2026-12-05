@@ -1,12 +1,15 @@
 import os
 import secrets
-from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from functools import lru_cache
+from flask import Flask, Response, abort, flash, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 try:
+    from .analytics import FilterError, build_dashboard
     from .retail_data import ValidationError, identifier, validate_datasets
     from .retail_store import RetailSchemaError, fetch_household, normalize_database_url, replace_datasets
 except ImportError:
+    from analytics import FilterError, build_dashboard
     from retail_data import ValidationError, identifier, validate_datasets
     from retail_store import RetailSchemaError, fetch_household, normalize_database_url, replace_datasets
 
@@ -224,6 +227,45 @@ def upload_data_web():
         flash("Retail datasets successfully replaced. " + data.counts.summary())
         return redirect(url_for("search_household"))
     return render_template("upload_r5.html", user=user)
+
+
+@app.route("/dashboard")
+def analytics_dashboard():
+    user_id = session.get("user_id")
+    user = db.session.get(User, user_id) if user_id else None
+    if not user:
+        flash("Please log in to access the analytics dashboard.")
+        return redirect(url_for("home"))
+    status = 200
+    model = None
+    error = None
+    try:
+        model = build_dashboard(db.engine, request.args)
+    except FilterError as exc:
+        status, error = 400, str(exc)
+    except Exception as exc:
+        app.logger.warning("Dashboard query failed (%s)", type(exc).__name__)
+        status, error = 503, "Analytics could not be loaded from the database. Please try again or contact the administrator."
+    response = app.make_response((render_template("dashboard.html", user=user, dashboard=model, dashboard_error=error), status))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@lru_cache(maxsize=1)
+def plotly_javascript():
+    from plotly.offline import get_plotlyjs
+    return get_plotlyjs()
+
+
+@app.route("/dashboard/plotly.js")
+def dashboard_plotly():
+    user_id = session.get("user_id")
+    if not user_id or not db.session.get(User, user_id):
+        abort(401)
+    # Serve the installed Plotly bundle locally; no third-party CDN is needed.
+    response = Response(plotly_javascript(), mimetype="application/javascript")
+    response.headers["Cache-Control"] = "private, max-age=86400"
+    return response
 
 
 if __name__ == "__main__":
