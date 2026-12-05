@@ -5,3 +5,4 @@ The_Complete_Retail_Journey_Sample/
 .test-artifacts/
 instance/
 retail-local.db
+.cache/

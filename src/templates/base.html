@@ -156,6 +156,7 @@
             <a href="{{ url_for('analytics_dashboard') }}" {% if request.endpoint == 'analytics_dashboard' %}aria-current="page"{% endif %}>Analytics Dashboard</a>
             <a href="{{ url_for('basket_analysis') }}" {% if request.endpoint == 'basket_analysis' %}aria-current="page"{% endif %}>Basket Analysis</a>
             <a href="{{ url_for('customer_churn') }}" {% if request.endpoint == 'customer_churn' %}aria-current="page"{% endif %}>Customer Churn Analysis</a>
+            <a href="{{ url_for('demand_forecasting') }}" {% if request.endpoint == 'demand_forecasting' %}aria-current="page"{% endif %}>Demand Forecasting</a>
         </nav>
         <div class="nav-user">
             <span>Signed in as <strong>{{ user.username }}</strong></span>

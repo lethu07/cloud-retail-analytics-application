@@ -614,3 +614,197 @@ Final Phase 5 verification: all 75 tests (58 existing + 17 churn tests) passed i
 markers, table search/numeric sorting and risk/household/threshold filters. No
 JavaScript errors or page overflow occurred. Original CSV hashes remain unchanged
 in the integrated acceptance suite. No Azure connection or deployment was made.
+
+## Phase 6: external calendar integration and demand prediction
+
+Sign in and open **Demand Forecasting**, or visit
+http://127.0.0.1:5000/demand-forecasting after restarting Flask. Install updated
+requirements first (`python -m pip install -r requirements.txt`): scikit-learn is
+the added runtime dependency. Existing application features and deployment
+configuration remain in place. The page produces **historical holdout predictions,
+not actual future forecasts or automatic inventory orders**.
+
+### Genuine external source and provenance
+
+Source: **Nager.Date public holiday API v3**, country US. Retrieval method: HTTPS
+GET of `https://date.nager.at/api/v3/PublicHolidays/{year}/US`, decoding the JSON
+response. The provider's current general documentation is
+https://nagerholidays.com/api; the legacy v3 URLs below were independently verified
+with successful actual requests. Federal holiday families follow the named US
+schedule (see https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/).
+
+Actual retrieval evidence, all on December 5, 2026 UTC:
+
+| Requested year | Retrieved UTC time | Canonical JSON payload SHA-256 |
+|---|---|---|
+| 2017 | 22:22:14.181681 | bfec9453cfec4ee261cc437b2871bac5503f5152d88ce75883efb5c9cfb005a1 |
+| 2018 | 22:22:14.295873 | b28ab18650718394ff1580e4924a19eaca8f8849bb27ce5debafa3a5dd86d607 |
+| 2019 | 22:22:14.382292 | 61c12c98c2043a90b0380f5b68ff703c9eab375431a081bc7ea544c083c35f3d |
+| 2020 | 22:22:14.468022 | b26846a73b6db062e1d64cd064df56c4e67a2c537a0591040636c597791f1571 |
+
+The exact source URL is the year-substituted endpoint above. Initial retrievals
+produced 10 distinct federal holiday date/name pairs per year (40 across the four
+years), after excluding non-federal families and merging duplicate source types.
+Hashes use the complete parsed response serialized with sorted keys and compact
+separators, rather than raw HTTP whitespace. Raw responses, source names/URLs,
+request years, retrieval method/time and hashes
+are cached under `.cache/holiday-calendar/US-{year}.json`. These public external
+cache files are ignored by Git; original retail datasets are not changed.
+
+`date` is the provider date; `localName` is the US holiday name; `name` is its
+English name; `countryCode` must be US; `types` contains source classifications.
+Names select federal families, including Columbus Day even where the API's
+regional/public and national/bank records differ. Good Friday, Lincoln's Birthday,
+Truman Day and Indigenous Peoples' Day are not inserted as federal holidays.
+Provider `global` is not interpreted as a federal-government flag. Dates are
+never generated, shifted, or inferred locally.
+
+The API returns **observed schedule dates where applicable**, used consistently:
+Veterans Day is returned as 2018-11-12 and 2019-11-11. The app does not separately
+invent actual-date duplicates. It does not infer any local retail closure.
+Retrieved schedules reconstruct historical calendars, not an archived API response
+published before each historical prediction date.
+
+| Relevant federal holiday | 2018 provider date | 2019 provider date |
+|---|---|---|
+| Independence Day | 2018-07-04 | 2019-07-04 |
+| Labor Day | 2018-09-03 | 2019-09-02 |
+| Columbus Day | 2018-10-08 | 2019-10-14 |
+| Veterans Day | 2018-11-12 | 2019-11-11 |
+| Thanksgiving Day | 2018-11-22 | 2019-11-28 |
+| Christmas Day | 2018-12-25 | 2019-12-25 |
+| Next New Year's Day for December features | 2019-01-01 | 2020-01-01 |
+
+Validated caches are preferred for 90 days. On a refresh/service failure, a valid
+older cache is used with an explicit fallback status. Without a validated calendar
+for every required year, holiday features, holiday summaries and the holiday
+model are withheld; ordinary-calendar and baseline models can still run. No
+invented calendar substitutes are supplied. Adjacent years are retrieved to
+bracket dates at year boundaries; additional uploaded years drive requests through
+the same endpoint. Runtime calendars are independent of the frozen test fixture.
+
+### Retail aggregation and features
+
+One read-only joined query uses the mandatory eligible-date predicate. Region and
+department filters select actual matching transaction records. Daily aggregation
+sums signed recorded units (primary target) and signed spending (optional target),
+retaining only observed dates. A category/date without matching records has no
+observation, rather than a synthesized zero. Existing canonical data is untouched.
+
+Original baseline: **84,609 records, 68 dates, 108,513 net units, 318,336.86 net
+spending**. Each of 2018 and 2019 has 34 observed eligible dates. December 25 is
+absent in both years; neither Christmas demand nor excluded months are filled,
+interpolated, trained on or predicted. Calendar holiday dates outside the retail
+windows are allowed as exogenous schedule information; excluded retail
+transactions never enter feature construction, training or evaluation.
+
+Ordinary model features:
+
+- Month, one-hot encoded from the training data.
+- Weekday (Monday=0 through Sunday=6), one-hot encoded from training data.
+- Position 1–7 within the mandated monthly observation window, standardized using
+  training mean/scale. December 26 remains position 2 when December 25 is missing.
+
+Additional external model features:
+
+- Indicator that the purchase date equals a provider holiday date.
+- Calendar days until the next provider holiday and since the previous provider
+  holiday, each capped at 30 for the model and standardized on training data.
+  Both distances equal zero on a holiday date. Uncapped distances are displayed.
+
+Holiday names and weekend status are displayed but not encoded: names would add
+sparse complexity, while weekend duplicates weekday information. All predictors
+are date/calendar-known before prediction, with no target lags, test-period demand,
+transaction counts or spending predictors. All signed targets and predictions are
+retained; predicted net units are not physical stock-order quantities.
+
+### Chronological modeling and actual evaluation
+
+Train on eligible dates in years BEFORE the latest eligible year; hold out the
+latest year. Original data therefore trains on **2018 (34 dates)** and tests on
+**2019 (34 dates)**. Future uploads use their available years rather than hardcoded
+2018/2019 dates. At least 20 training and 7 holdout dates across two years are
+required. Insufficient data produces an explicit message, not fabricated metrics.
+
+Models are (A) a scikit-learn DummyRegressor training mean; (B) a Pipeline with
+ColumnTransformer categorical encoding, numeric StandardScaler and Ridge; and
+(C) the identical Ridge pipeline with the three external features added. Ridge
+uses fixed alpha=10, solver=lsqr, tol=1e-8. No hyperparameter tuning or holdout
+selection/tuning was performed. Every preprocessing fit and regression fit uses
+training rows only. Every model is scored on the same holdout observations.
+
+MAE = mean absolute error. RMSE = square root of mean squared error. WAPE =
+100 × sum(abs(actual-prediction)) / sum(abs(actual)); WAPE is undefined when the
+denominator is zero. Absolute targets in the denominator safely handle signed
+values. Improvement percentages use reduction in MAE relative to the named
+reference, and are undefined for a zero reference error; these are not
+classification accuracy metrics.
+
+Actual original-data daily net-unit holdout results:
+
+| Model | MAE | RMSE | WAPE | MAE improvement vs mean |
+|---|---:|---:|---:|---:|
+| Training mean | 390.62 | 472.76 | 24.02% | 0.00% |
+| Calendar Ridge | 340.86 | 421.30 | 20.96% | 12.74% |
+| Calendar + holiday Ridge | 329.35 | 407.66 | 20.25% | 15.69% |
+
+Adding holiday features improves MAE by **3.38%** versus calendar-only Ridge in
+this one holdout. This modest descriptive result is not a validated causal holiday
+effect or an operational forecasting guarantee. There are **zero observed holiday
+dates in training** and only one in testing, so the holiday-day indicator has no
+learnable training effect; improvements rely on proximity and other calendar
+structure. Additional years and chronological validation are needed.
+
+| Holiday proximity group | Observed dates | Mean net units | Interpretation |
+|---|---:|---:|---|
+| Provider holiday date | 1 | 565.00 | Insufficient observations |
+| Within 3 days, excluding holiday dates | 22 | 1,699.14 | Exploratory/confounded |
+| Other eligible dates | 45 | 1,568.16 | Exploratory/confounded |
+
+The single holiday observation is Thanksgiving, 2019-11-28. These groups mix
+weekdays, months and years and cannot establish causal demand effects or store
+closures. No Christmas Day target is observed or estimated. Recommendations tie
+these findings to additional inventory, availability, promotion and staffing
+validation, rather than automatically applying predictions to operations.
+
+### Page and tests
+
+The authenticated page includes source/retrieval status and provenance, joined
+calendar data, signed totals, train/test coverage, three MAE cards, model comparison
+and errors, actual/predicted markers, residuals, holiday groups, external calendar
+records, date-level holdout results and generated recommendations. Markers and
+categorical date axes avoid drawing a continuous series through excluded months.
+Filters update all models/figures from the current database; HTML is private/no-store.
+
+Run the complete suite:
+
+```sh
+python -B -m unittest discover -s tests -v
+```
+
+`tests/test_forecasting.py` mocks external requests for deterministic tests;
+`tests/holiday_fixtures.py` freezes genuine returned federal record fields from the
+retrievals above. Tests cover fetching, validated/fallback/corrupt caches, observed
+dates, joins, Christmas absence, date defense, chronological splitting, training-only
+preprocessing, explicit feature allowlisting, altered holdout targets leaving
+predictions unchanged, formulas, identical holdouts, signed/empty/insufficient
+cases, new years, authentication/filters, safe source failure and actual CSV
+replacement. Original-data tests check the 68 dates, 108,513 units and computed
+metrics against the same genuine frozen calendar. Actual external retrieval was
+separately executed successfully; mocks are never represented as live retrieval.
+
+Remaining limitations: only 34 original training dates and one holdout year; no
+training holiday-day observations, one holdout holiday day, no store-hours calendar,
+third-party source/version availability, possible historical-calendar revisions,
+confounded holiday groups and no uncertainty intervals. Original observations do
+not establish continuous yearly demand. Collect more comparable history and
+validate multiple chronological holdouts before operational inventory, holiday
+promotion or staffing use. No operational CLV, Azure access or deployment is added.
+
+Phase 6 verification completed: all 93 tests (75 existing + 18 forecasting tests)
+passed in 89.185 seconds. After mobile chart readability adjustments, all 18
+forecasting tests passed again in 12.372 seconds. Desktop (1440×1100) and mobile
+(390×844) Chrome checks verified four charts, source status, 34 date-level holdout
+rows and target/region/department controls, without JavaScript errors or page
+overflow. Live retrieval and deterministic mock tests were verified separately.
+Original CSV hashes remained unchanged in the integrated acceptance suite.
