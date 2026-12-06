@@ -4,9 +4,9 @@ import sqlite3
 from sqlalchemy import (
     BigInteger, CheckConstraint, Column, Date, ForeignKey, Index,
     Integer, MetaData, Numeric, String, Table, and_, cast,
-    delete, event, extract, func, inspect, literal_column, or_, select,
+    delete, event, extract, func, inspect, literal_column, or_, select, text,
 )
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 try:
     from .retail_data import identifier
@@ -108,6 +108,29 @@ class RetailSchemaError(RuntimeError):
     pass
 
 
+def inspect_check_constraints(bind, inspector, table):
+    """MSSQL has no portable Inspector implementation; use its system catalog.
+
+    Reuse a supplied Connection so migration sees its own uncommitted DDL. Never
+    fall back to an empty list or suppress a reflection/permission error.
+    """
+    if bind.dialect.name != "mssql":
+        return inspector.get_check_constraints(table.name, schema=table.schema)
+    statement = text("""
+        SELECT cc.name, cc.definition AS sqltext,
+               cc.is_disabled, cc.is_not_trusted
+        FROM sys.check_constraints AS cc
+        JOIN sys.tables AS tbl ON tbl.object_id = cc.parent_object_id
+        JOIN sys.schemas AS sch ON sch.schema_id = tbl.schema_id
+        WHERE sch.name = :schema_name AND tbl.name = :table_name
+    """)
+    parameters = {"schema_name": table.schema or "dbo", "table_name": table.name}
+    if isinstance(bind, Connection):
+        return [dict(row) for row in bind.execute(statement, parameters).mappings()]
+    with bind.connect() as connection:
+        return [dict(row) for row in connection.execute(statement, parameters).mappings()]
+
+
 def ensure_schema(engine):
     """Never silently overwrite legacy untyped tables or touch the user table."""
     metadata, h, p, t = define_retail_tables(engine)
@@ -157,14 +180,21 @@ def ensure_schema(engine):
                     "Retail foreign keys are missing; an explicit migration is required."
                 )
 
-            checks = {
-                c["name"] for c in inspector.get_check_constraints(table.name, schema=table.schema)
-            }
-            if not {
+            reflected_checks = inspect_check_constraints(engine, inspector, table)
+            checks = {constraint["name"]: constraint for constraint in reflected_checks}
+            required_checks = {
                 "ck_transactions_required_dates", "ck_transactions_year", "ck_transactions_week",
-            } <= checks:
+            }
+            if not required_checks <= checks.keys():
                 raise RetailSchemaError(
                     "Retail date constraints are missing; an explicit migration is required."
+                )
+            if engine.dialect.name == "mssql" and any(
+                checks[name]["is_disabled"] or checks[name]["is_not_trusted"]
+                for name in required_checks
+            ):
+                raise RetailSchemaError(
+                    "Retail date constraints must be enabled and trusted; explicit repair is required."
                 )
 
     metadata.create_all(engine)
