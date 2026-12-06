@@ -16,20 +16,22 @@
     <section>
         <h2>Create account</h2>
         <form method="post" action="{{ url_for('register') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label for="new-username">Username</label>
-            <input id="new-username" name="username" required>
+            <input id="new-username" name="username" maxlength="80" required>
             <label for="new-email">Email</label>
-            <input id="new-email" name="email" type="email" required>
+            <input id="new-email" name="email" type="email" maxlength="254" required>
             <label for="new-password">Password</label>
-            <input id="new-password" name="password" type="password" minlength="8" required>
+            <input id="new-password" name="password" type="password" minlength="8" maxlength="256" required>
             <button type="submit">Sign up</button>
         </form>
     </section>
     <section>
         <h2>Log in</h2>
         <form method="post" action="{{ url_for('login') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label for="login-username">Username</label>
-            <input id="login-username" name="username" required>
+            <input id="login-username" name="username" maxlength="80" required>
             <label for="login-password">Password</label>
             <input id="login-password" name="password" type="password" required>
             <button type="submit">Log in</button>

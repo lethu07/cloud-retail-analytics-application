@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Basket Analysis · Retail Analytics{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='basket.css') }}">
+{% endblock %}
+{% block content %}
+<div class="dashboard-shell">
+    <div class="dashboard-heading"><div><p class="eyebrow">PURCHASE ASSOCIATIONS · SAMPLED OBSERVATION WINDOWS</p>
+        <h1>Discover what belongs together</h1><p class="dashboard-subtitle">Find supported co-purchases and turn them into testable merchandising ideas.</p></div>
+        <span class="window-badge">Commodity &amp; product pairs</span></div>
+    <aside class="scope-note"><strong>Scope:</strong> August 25–31, September 24–30, October 25–31, November 24–30 and December 25–31 in available years.
+        These are sampled observation windows, not full-month or full-year behavior. Statistical associations do not establish causality.</aside>
+    {% if analysis_error %}<section class="dashboard-error" role="alert"><h2>Analysis unavailable</h2><p>{{ analysis_error }}</p>
+        <a href="{{ url_for('basket_analysis') }}">Reset filters and retry</a></section>
+    {% elif basket %}{% set b = basket %}
+    <form class="filter-panel" method="get" action="{{ url_for('basket_analysis') }}">
+        <div class="filter-heading"><h2>Define the purchase population</h2><span>Every filter recalculates basket counts and rules</span></div>
+        <div class="filter-grid basket-filters">
+        {% for name,label in [('year','Year'),('month','Month'),('region','Region'),('department','Department')] %}
+            <div><label for="filter-{{ name }}">{{ label }}</label><select id="filter-{{ name }}" name="{{ name }}">
+                <option value="">All {{ {'year':'years','month':'months','region':'regions','department':'departments'}[name] }}</option>
+                {% for value in b.options[name] %}<option value="{{ value }}" {% if b.selected[name] == value %}selected{% endif %}>{{ value }}</option>{% endfor %}
+            </select></div>
+        {% endfor %}
+            <div><label for="filter-level">Item level</label><select id="filter-level" name="level">
+                <option value="commodity" {% if b.config.level == 'commodity' %}selected{% endif %}>Commodity</option>
+                <option value="product" {% if b.config.level == 'product' %}selected{% endif %}>Product identifier</option></select></div>
+        </div>
+        <div class="filter-grid basket-filters">
+            {% for name,label,step,low,high in [('min_support','Min joint support (0–1)','0.001',0,1),('min_confidence','Min confidence (0–1)','0.01',0,1),('min_lift','Min lift','0.01',0,1000),('min_count','Min co-purchase count','1',1,1000000),('limit','Displayed rules','1',1,100)] %}
+            <div><label for="filter-{{ name }}">{{ label }}</label><input id="filter-{{ name }}" type="number" name="{{ name }}" value="{{ b.config[name] }}" step="{{ step }}" min="{{ low }}" max="{{ high }}" required></div>
+            {% endfor %}
+        </div>
+        <div class="filter-actions"><button type="submit">Find association rules</button><a href="{{ url_for('basket_analysis') }}">Reset all</a>
+            <span>Fresh database read · {{ b.generated_at }}</span></div>
+    </form>
+    <section class="population-note"><h2>What counts as a purchase?</h2>
+        <p>Only records with <strong>SPEND &gt; 0 and UNITS &gt; 0</strong> enter this analytical view. Nonpositive records may be returns,
+            free items or adjustments; excluding them is an analysis policy, not a change to the canonical data.</p>
+        <p><strong>{{ '{:,}'.format(b.positive_records) }}</strong> positive line items from {{ '{:,}'.format(b.selected_records) }} matching records;
+            {{ '{:,}'.format(b.excluded_records) }} nonpositive records excluded. {{ '{:,}'.format(b.excluded_baskets) }} baskets have no remaining positive purchases.</p>
+        <p>Support denominator: <strong>{{ '{:,}'.format(b.kpis.baskets) }} baskets represented after these population filters and the positive-purchase policy</strong>,
+            including single-item baskets. Each item is counted once per basket. Department filtering keeps matching line items, not whole original baskets.
+            Threshold pruning and display limits never change this denominator.</p>
+    </section>
+    <div class="kpi-grid basket-kpis">
+        {% for key,label,hint in [('baskets','Eligible baskets','Includes single-item baskets'),('multi_item','Multi-item baskets','At least two distinct items at selected level'),('items','Distinct items','Commodities or product identifiers'),('rules','Qualifying rules','Directional rules passing all thresholds')] %}
+        <section class="kpi-card" data-kpi="{{ key }}"><p>{{ label }}</p><strong>{{ '{:,}'.format(b.kpis[key]) }}</strong><small>{{ hint }}</small></section>
+        {% endfor %}
+    </div>
+    <p class="metric-note">At this population: {{ '{:,}'.format(b.commodity_multi_item) }} multi-commodity baskets vs {{ '{:,}'.format(b.product_multi_item) }} multi-product baskets.
+        Multiple products in one commodity count as one commodity. Effective minimum joint count: {{ '{:,}'.format(b.required_count) }} baskets.</p>
+    <section class="rules-panel"><h2>Ranked association rules</h2>
+        <p class="metric-note">Showing {{ b.rules|length }} of {{ '{:,}'.format(b.kpis.rules) }} qualifying directional rules. Ranked by lift, confidence, co-purchase count, then item names.
+            A → B and B → A have the same joint support and lift, but can have different confidence.</p>
+        {% if b.rules %}<div class="table-scroll"><table class="rules-table"><caption>Purchase-association rules · current selection</caption>
+            <thead><tr><th scope="col">Antecedent A</th><th scope="col">Consequent B</th><th scope="col">A baskets</th><th scope="col">B baskets</th><th scope="col">Co-purchases</th><th scope="col">A support</th><th scope="col">B support</th><th scope="col">Joint support</th><th scope="col">Confidence A → B</th><th scope="col">Lift</th></tr></thead>
+            <tbody>{% for r in b.rules %}<tr><th scope="row">{{ r.antecedent }}</th><td>{{ r.consequent }}</td><td>{{ '{:,}'.format(r.antecedent_count) }}</td><td>{{ '{:,}'.format(r.consequent_count) }}</td><td>{{ '{:,}'.format(r.co_count) }}</td><td>{{ '{:.2%}'.format(r.antecedent_support) }}</td><td>{{ '{:.2%}'.format(r.consequent_support) }}</td><td>{{ '{:.2%}'.format(r.support) }}</td><td>{{ '{:.2%}'.format(r.confidence) }}</td><td>{{ '{:.3f}'.format(r.lift) }}</td></tr>{% endfor %}</tbody>
+        </table></div>{% else %}<p class="empty-state">No qualifying rules in this selection. Broaden population filters or carefully relax thresholds; sparse associations should not be treated as strong evidence.</p>{% endif %}
+    </section>
+    <div class="chart-grid">
+        {% for chart in b.charts %}<section class="chart-panel {% if loop.last %}chart-wide{% endif %}"><h2>{{ chart.title }}</h2><p>{{ chart.note }}</p>
+            <div {% if chart.id == 'relationships' %}class="heatmap-scroll" tabindex="0" aria-label="Scrollable co-purchase heatmap"{% endif %}><div id="chart-{{ chart.id }}" class="plot" role="img" aria-label="{{ chart.title }}; supporting counts are in the rule table."></div></div>{% if chart.id == 'relationships' %}<small class="metric-note">On narrow screens, scroll the heatmap horizontally to inspect every label.</small>{% endif %}</section>{% endfor %}
+    </div>
+    <section class="insights-panel"><p class="eyebrow">EVIDENCE INTO ACTION</p><h2>Cross-selling &amp; merchandising opportunities</h2>
+        <p class="insights-intro">Recommendations require all selected thresholds plus at least 30 co-purchases, 0.5% joint support, 20% confidence and lift &gt; 1.
+            These are exploratory evidence floors, not statistical significance tests. Associations do not establish causality.</p>
+        <div class="insight-grid">{% for r in b.recommendations %}<article><h3>{{ r.title }}</h3><p>{{ r.evidence }}</p><p class="recommendation"><strong>Next action:</strong> {{ r.action }}</p></article>
+        {% else %}<article><h3>More evidence needed</h3><p>No current rule meets the recommendation evidence floor. No cross-selling recommendation has been inferred from absent or rare associations.</p></article>{% endfor %}</div>
+    </section>
+    <details class="method-note"><summary>How the rules are calculated</summary><p>For N eligible baskets: antecedent support = n(A)/N; consequent support = n(B)/N; joint support = n(A ∩ B)/N;
+        confidence(A → B) = n(A ∩ B)/n(A); lift = N × n(A ∩ B)/(n(A) × n(B)).
+        Sparse set/pair counting avoids a dense basket-by-product matrix. Single-item baskets remain in N.
+        Rules describe purchase presence, not spending, quantities, margins or causal effects. Product labels are identifiers because individual product names are unavailable.</p></details>
+    {% if b.charts %}<p id="chart-status" class="chart-status" role="status">Loading interactive charts… The rule table remains available.</p>
+    <script id="dashboard-chart-data" type="application/json">{{ b.charts|tojson }}</script>
+    <script defer src="{{ url_for('dashboard_plotly') }}"></script><script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>{% endif %}
+    {% endif %}
+</div>
+{% endblock %}

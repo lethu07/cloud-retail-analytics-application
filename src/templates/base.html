@@ -142,6 +142,7 @@
             background: #eef2f8;
         }
     </style>
+    {% block extra_head %}{% endblock %}
 </head>
 
 <body>
@@ -151,12 +152,16 @@
             <a href="{{ url_for('home') }}">Home</a>
             <a href="{{ url_for('hshd_10') }}">HSHD_NUM = 10</a>
             <a href="{{ url_for('search_household') }}">Search HSHD_NUM</a>
-            <a href="{{ url_for('upload_data_web') }}">Upload Data</a>
-            <a href="#" class="placeholder">TBD 3</a>
+            {% if can_replace_retail(user) %}<a href="{{ url_for('upload_data_web') }}">Upload Data</a>{% endif %}
+            <a href="{{ url_for('analytics_dashboard') }}" {% if request.endpoint == 'analytics_dashboard' %}aria-current="page"{% endif %}>Analytics Dashboard</a>
+            <a href="{{ url_for('basket_analysis') }}" {% if request.endpoint == 'basket_analysis' %}aria-current="page"{% endif %}>Basket Analysis</a>
+            <a href="{{ url_for('customer_churn') }}" {% if request.endpoint == 'customer_churn' %}aria-current="page"{% endif %}>Customer Churn Analysis</a>
+            <a href="{{ url_for('demand_forecasting') }}" {% if request.endpoint == 'demand_forecasting' %}aria-current="page"{% endif %}>Demand Forecasting</a>
         </nav>
         <div class="nav-user">
             <span>Signed in as <strong>{{ user.username }}</strong></span>
             <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit">Log out</button>
             </form>
         </div>

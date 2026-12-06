@@ -1,0 +1,14 @@
+.forecast-filters { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.forecast-summary { grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:22px; }
+.forecast-models { grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:22px; }
+.source-panel,.model-panel,.group-panel,.results-panel,.calendar-panel { margin:22px 0; border:1px solid #dce3ed; min-width:0; }
+.source-panel h2,.model-panel h2,.group-panel h2,.results-panel h2,.calendar-panel h2 { text-align:left; font-size:18px; margin:0 0 12px; }
+.source-panel p,.model-panel p,.calendar-panel p,.forecast-method p { font-size:13px; line-height:1.7; color:#56647a; }
+.source-panel a { color:#3158d5; }
+.source-panel summary,.calendar-panel summary,.forecast-method summary { font-size:13px; cursor:pointer; color:#3158d5; padding:8px 0; }
+.source-state { background:#def2e9; padding:12px 16px; border-radius:6px; }
+.source-state.source-unavailable { background:#fff0d4; }
+.forecast-method { padding:16px 22px; background:#eaf0fa; border-radius:8px; margin:22px 0; }
+.calendar-panel details { margin:12px 0; }
+@media(max-width:850px) { .forecast-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:600px) { .forecast-filters,.forecast-models { grid-template-columns:1fr; } .source-panel,.model-panel,.group-panel,.results-panel,.calendar-panel { padding:20px 12px; } }
