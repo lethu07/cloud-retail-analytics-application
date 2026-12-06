@@ -214,7 +214,8 @@ class StoreTests(unittest.TestCase):
     def test_azure_sql_ddl_and_query_compile_without_connection(self):
         class Azure:
             dialect=mssql.dialect()
-        _,h,p,t=retail_tables(Azure())
+        metadata = retail_tables(Azure())[0]
+        t = metadata.tables["dbo.transactions"]
         ddl=str(CreateTable(t).compile(dialect=mssql.dialect()))
         sql=str(household_query(Azure(),10).compile(dialect=mssql.dialect()))
         for expected in ('dbo.transactions','NUMERIC(14, 2)','DATE','ck_transactions_required_dates','FOREIGN KEY'):
